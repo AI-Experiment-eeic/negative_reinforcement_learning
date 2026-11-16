@@ -1,1 +1,2 @@
 # negative_reinforcement_learning
+Flappy-Birdsを，通常の強化学習と，不正解の例から学ぶ強化学習を適用して，その差異を比較する．
