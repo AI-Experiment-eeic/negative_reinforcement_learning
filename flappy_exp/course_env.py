@@ -9,7 +9,13 @@ flappy-bird-gymnasium 0.4.0 の FlappyBirdEnv を継承し、土管の高さを�
 - コース長 L を超える ID の土管は「末尾の土管」とし、高さはコース最後の値を繰り返す。
   この土管は観測には映るが、L 本の得点に達する前には衝突しない（docs/A_env_record.md 参照）。
 
-成功と衝突の終端契約（L 本到達で terminated、衝突優先、衝突土管 ID の記録）は工程3で追加する。
+終端の契約（工程3）：
+- 成功：衝突せずに得点が L（コース長）に達したステップで terminated=True、end_reason="success"。
+- 失敗：衝突したステップで terminated=True、end_reason="collision"。同じステップで得点が L に
+  達していても衝突を優先して失敗とする。
+- truncated は外部都合の打切り（max_episode_steps）だけに使い、end_reason="truncated" とする。
+- 衝突の原因と土管 ID は、ゲームが衝突を判定した直後の実際の位置から記録する（得点からは推定しない）。
+  原因は "ground"（土管 ID なし）、"pipe_upper"、"pipe_lower"、"unknown"（特定できない場合）。
 """
 
 from __future__ import annotations
@@ -18,8 +24,23 @@ from numbers import Integral
 from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
-from flappy_bird_gymnasium.envs.constants import PIPE_HEIGHT, PIPE_WIDTH
+import pygame
+from flappy_bird_gymnasium.envs.constants import (
+    PIPE_HEIGHT,
+    PIPE_WIDTH,
+    PLAYER_HEIGHT,
+    PLAYER_WIDTH,
+)
 from flappy_bird_gymnasium.envs.flappy_bird_env import FlappyBirdEnv
+
+END_SUCCESS = "success"
+END_COLLISION = "collision"
+END_TRUNCATED = "truncated"
+
+CAUSE_GROUND = "ground"
+CAUSE_PIPE_UPPER = "pipe_upper"
+CAUSE_PIPE_LOWER = "pipe_lower"
+CAUSE_UNKNOWN = "unknown"
 
 # 計画書の編集コースの上端の範囲（初期案）。通常コース（100〜170）もこの範囲に収まる。
 DEFAULT_TOP_MIN = 50
@@ -74,6 +95,7 @@ class CourseFlappyBirdEnv(FlappyBirdEnv):
         top_min: int = DEFAULT_TOP_MIN,
         top_max: int = DEFAULT_TOP_MAX,
         course_length: Optional[int] = None,
+        max_episode_steps: Optional[int] = None,
         **kwargs: Any,
     ) -> None:
         if kwargs.pop("use_lidar", False):
@@ -94,8 +116,16 @@ class CourseFlappyBirdEnv(FlappyBirdEnv):
         self._top_min = int(top_min)
         self._top_max = int(top_max)
         self._course_length = course_length
+        if max_episode_steps is not None and max_episode_steps <= 0:
+            raise ValueError("max_episode_steps は正の整数で指定してください")
+        self._max_episode_steps = max_episode_steps
 
         self._course: Optional[tuple] = None
+        self._steps = 0
+        self._done = True
+        self._end_reason: Optional[str] = None
+        self._collision_cause: Optional[str] = None
+        self._collision_pipe_id: Optional[int] = None
         self._next_pipe_id = 0
         self._pending_ids: List[int] = []
         self._slot_ids: List[int] = []
@@ -117,6 +147,11 @@ class CourseFlappyBirdEnv(FlappyBirdEnv):
         )
         self._next_pipe_id = 0
         self._pending_ids = []
+        self._steps = 0
+        self._done = False
+        self._end_reason = None
+        self._collision_cause = None
+        self._collision_pipe_id = None
 
         obs, info = super().reset(seed=seed, options=options)
 
@@ -127,8 +162,12 @@ class CourseFlappyBirdEnv(FlappyBirdEnv):
         return obs, self._augment_info(info)
 
     def step(self, action):
+        if self._done:
+            raise RuntimeError("エピソードは終了しています。reset() を呼んでください")
         xs_before = [p["x"] for p in self._upper_pipes]
-        obs, reward, terminated, truncated, info = super().step(action)
+        # 親の terminated は「衝突した」ことだけを表す（0.4.0 では score_limit 未使用時に truncated は立たない）
+        obs, reward, crashed, _, info = super().step(action)
+        self._steps += 1
 
         # 親の step は枠の順に土管を動かし、画面外に出た枠で _get_random_pipe を呼ぶ。
         # 再配置された枠は x が増えているので、その枠に新しい ID を順に割り当てる。
@@ -140,6 +179,19 @@ class CourseFlappyBirdEnv(FlappyBirdEnv):
         for slot, pid in zip(recycled, self._pending_ids):
             self._slot_ids[slot] = pid
         self._pending_ids = []
+
+        terminated = truncated = False
+        if crashed:  # 同じステップで L 本に達していても衝突を優先する
+            terminated = True
+            self._end_reason = END_COLLISION
+            self._collision_cause, self._collision_pipe_id = self._classify_collision()
+        elif self._score >= len(self._course):
+            terminated = True
+            self._end_reason = END_SUCCESS
+        elif self._max_episode_steps is not None and self._steps >= self._max_episode_steps:
+            truncated = True
+            self._end_reason = END_TRUNCATED
+        self._done = terminated or truncated
 
         return obs, reward, terminated, truncated, self._augment_info(info)
 
@@ -179,8 +231,32 @@ class CourseFlappyBirdEnv(FlappyBirdEnv):
             {"x": pipe_x, "y": top + self._pipe_gap},  # 下の土管（上端が隙間の下端）
         ]
 
+    def _classify_collision(self):
+        """衝突の原因と土管 ID を、ゲーム本体（0.4.0 の _check_crash）と同じ判定順で求める。
+
+        地面の判定を先に行い、当たっていれば土管 ID は付けない。土管は pygame.Rect で
+        重なりを調べる。重なる土管が 1 本に定まらない場合は "unknown" とする。
+        """
+        if self._player_y + PLAYER_HEIGHT >= self._ground["y"] - 1:
+            return CAUSE_GROUND, None
+        bird = pygame.Rect(self._player_x, self._player_y, PLAYER_WIDTH, PLAYER_HEIGHT)
+        hits = []
+        for pid, up, low in zip(self._slot_ids, self._upper_pipes, self._lower_pipes):
+            if bird.colliderect(pygame.Rect(up["x"], up["y"], PIPE_WIDTH, PIPE_HEIGHT)):
+                hits.append((CAUSE_PIPE_UPPER, pid))
+            if bird.colliderect(pygame.Rect(low["x"], low["y"], PIPE_WIDTH, PIPE_HEIGHT)):
+                hits.append((CAUSE_PIPE_LOWER, pid))
+        if len(hits) == 1:
+            return hits[0]
+        return CAUSE_UNKNOWN, None
+
     def _augment_info(self, info: Dict) -> Dict:
         info = dict(info)
         info["course_length"] = len(self._course)
         info["pipes"] = self.pipes_state()
+        info["steps"] = self._steps
+        info["end_reason"] = self._end_reason
+        info["completed"] = self._end_reason == END_SUCCESS
+        info["collision_cause"] = self._collision_cause
+        info["collision_pipe_id"] = self._collision_pipe_id
         return info
