@@ -30,7 +30,12 @@ def test_pipe_schedule_matches_env_over_50_pipes():
         env.reset(options={"course": course})
         for t, (action, frame) in enumerate(zip(res.actions, schedule)):
             _, _, terminated, _, info = env.step(action)
-            assert not terminated, f"frame {t} で予期せぬ衝突"
+            assert info["end_reason"] != "collision", f"frame {t} で予期せぬ衝突"
+            # 環境は L 本の得点到達で成功として終わる。終わるのは最後のフレームだけ
+            is_last = t == len(res.actions) - 1
+            assert terminated == is_last, f"frame {t} で終了状態が想定と異なる"
+            if is_last:
+                assert info["end_reason"] == "success" and info["completed"]
             assert info["score"] == frame.score_after_step
 
             # 実環境の pipes（x昇順）とチェッカーの pipes_after_move を照合
