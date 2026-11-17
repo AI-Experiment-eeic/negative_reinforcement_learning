@@ -14,11 +14,9 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 from flappy_exp.courses import (
     CourseGenerationError,
     CourseRecord,
-    NORMAL_HEIGHTS,
     DEFAULT_RULE_VERSION,
-    _generate_single_edited_course,
-    _generate_single_normal_course,
-    save_courses_jsonl,
+    generate_edited_course,
+    generate_normal_course,
     to_sampler_pool,
 )
 from flappy_exp.runner import Policy, run_course
@@ -52,7 +50,7 @@ def _generate_one_worker(task: Tuple[Any, ...]) -> CourseRecord:
     rng = random.Random(item_seed)
     course_id = f"{set_name}_{index:04d}"
     if mode == "normal":
-        return _generate_single_normal_course(
+        return generate_normal_course(
             rng=rng,
             course_id=course_id,
             set_name=set_name,
@@ -64,7 +62,7 @@ def _generate_one_worker(task: Tuple[Any, ...]) -> CourseRecord:
             max_attempts=max_attempts,
         )
     if mode == "edited":
-        return _generate_single_edited_course(
+        return generate_edited_course(
             rng=rng,
             course_id=course_id,
             set_name=set_name,
