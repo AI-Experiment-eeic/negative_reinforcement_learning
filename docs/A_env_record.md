@@ -131,6 +131,17 @@
 - 工程6（2026-11-17 完了、実モデル未確認）：`flappy_exp/evaluate.py` で共通評価とCSVの検査を実装した。試験は `tests/test_evaluate.py`。Bの試運転モデルとCの予備セットPの代わりに、簡易方策と試験用セットで確認した。全69件がMac・VMとも通過。受け渡し資料は `docs/A_handoff_day2.md`。
 - 集計キーは計画書どおり（実験版・条件・seed・セット版・コースID）にした。セット名が入らないため、同じセット版の中ではコースIDをセットをまたいで一意にする必要がある。この点をCと共有する。
 - 次は工程7：小規模に全工程を一周する（BのモデルとCのプールが必要）。
+
+## B・Cの成果物との結合確認と、PyTorch・SB3の追加（2026-11-17）
+
+- `main`（PR #6・#7 まで）で全79件が通過した。
+- Cのセット（`data/courses/P1.json`・`P2-test.json`・`M.json`）は、Aの `load_eval_set` でそのまま読めた。JSONLとJSONの高さ列・IDは一致した。`to_sampler_pool` で作ったP2-trainのプールと、Cの `sample_normal_course_heights` をつないだ `SampledCourseEnv` も動いた。
+  - 簡易方策（鳥モデルではない）で3セット・220行を評価し、`status=complete`、問題は0件だった。
+- **通常コースの通過可能性**：ランダムな通常コース（20本長）3,000本が、隙間100pxでも90pxでもすべて通過可能だった（Mac、10並列、約8分）。上下限の交互など、最も厳しい並び（50本長を含む）もすべて通過可能だった。
+  - Cの検証付き生成器は1本約0.68秒、Aの生成は約0.009ミリ秒。学習中は検証を省く案（Bの案1）を、班の判断材料として示した。
+- **PyTorch・SB3の追加**（Bの依頼）：`requirements.txt` に `stable_baselines3==2.9.2` と `torch==2.9.1`（Linuxは `+cu126`、Macは PyPI版）を、環境マーカーで書き分けて追加した。依存の版は aiexp-14 で `pip freeze` した値。
+  - aiexp-14 とMacで、新しい仮想環境にこのファイルだけで導入し、`torch`・SB3が入ること、既存の版が変わらないこと、全試験が通ることを確認した。
+- `tests/test_sb3_integration.py` を追加した：小さなPPOを `SampledCourseEnv` で学習・保存し、`sb3_ppo_loader` で読み込んで評価が `complete` になり、2回の評価結果が一致することを確認した（全80件、Mac・VMとも通過）。
 - 地面と土管に同じステップで当たった場合、ゲーム本体の判定順に合わせて `ground` と記録している。段差別の分析で問題になるかをCと確認する。
 - `requirements.txt` に試験用の pytest を追加した（VMとMacで同じ版）。
 - VMの同期方法を決める（GitHubのdeploy keyなどで `git pull` するか、rsyncを続けるか）。

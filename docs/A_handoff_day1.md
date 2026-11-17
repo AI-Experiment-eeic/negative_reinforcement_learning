@@ -7,7 +7,7 @@
 - Python 3.12（VMはOS標準の3.12.3、手元は3.12系）
 - `python3.12 -m venv .venv` を作り、`.venv/bin/pip install -r requirements.txt` で入れる
 - 動作確認：`.venv/bin/python -m pytest -q tests`（48件が通ればよい）
-- Stable-Baselines3・PyTorch はまだ `requirements.txt` に入っていない。Bの試行で版を決めたら追加する
+- Stable-Baselines3 2.9.2・PyTorch 2.9.1 も `requirements.txt` に入っている（2026-11-17追加。VMでは CUDA 12.6 版、Macでは PyPI 版。実行は CPU）
 
 ## 2. コース指定環境 `flappy_exp.course_env.CourseFlappyBirdEnv`
 
