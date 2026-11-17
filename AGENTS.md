@@ -15,7 +15,8 @@ Flappy Bird で「鳥が苦手なコースを選んで練習させると、ラ�
 | course_env（コース指定環境、終了・衝突の記録） | A | `flappy_exp/course_env.py` |
 | 単一コースの実行・操作列の再生 | A | `flappy_exp/runner.py` |
 | samplers（通常生成とプール混合の選択） | A | `flappy_exp/samplers.py` |
-| evaluate（共通評価、CSVの検査）、video | A | `flappy_exp/evaluate.py` |
+| evaluate（共通評価、CSVの検査） | A | `flappy_exp/evaluate.py` |
+| 評価コマンド（実行フォルダからまとめて評価）・採用表・比較動画 | A | `scripts/a_eval.py`、`flappy_exp/eval_tools.py`・`adoption.py`・`video.py` |
 | passability（通過可能性のチェッカー、成功操作列の再生） | C | `flappy_exp/passability.py` |
 | courses（通常・編集コースの生成と記録） | C | `flappy_exp/courses.py`、`scripts/generate_course_sets.py` |
 | 予備セット P1・P2-train・P2-test と学習曲線用 M | C | `data/courses/`（生成記録は `data/courses/manifest.json`） |

@@ -150,6 +150,9 @@
   - Aの評価で P1・P2-test・M の220行が `complete` になった。平均通過本数は P1 4.62、P2-test 2.74、M 2.60。
   - Mac と aiexp-14 で、220行の結果が完全に一致した。
   - 結果は試運転のものなので、リポジトリに入れていない。
+- **評価コマンド・採用表・比較動画（2026-11-17）**：`scripts/a_eval.py`（run・adopt・collect・video）、`flappy_exp/eval_tools.py`・`adoption.py`・`video.py` を追加した。`ModelEntry` に `meta`（出どころ）を追加し、manifest に残すようにした。
+  - Bの train_base を手元で小さく2回実行した実フォルダで確かめた。同じseedの重複・学習と同じ実験版・試運転モデルでのT評価が止まり、正しい指定ではP1・Mの120行が `complete` になった。採用と収集も通った。
+  - `tests/test_eval_tools.py`（11件）を追加した。全93件が Mac・aiexp-14 とも通過。
 - `tests/test_sb3_integration.py` を追加した：小さなPPOを `SampledCourseEnv` で学習・保存し、`sb3_ppo_loader` で読み込んで評価が `complete` になり、2回の評価結果が一致することを確認した（全80件、Mac・VMとも通過）。
 - 地面と土管に同じステップで当たった場合、ゲーム本体の判定順に合わせて `ground` と記録している。段差別の分析で問題になるかをCと確認する。
 - `requirements.txt` に試験用の pytest を追加した（VMとMacで同じ版）。
