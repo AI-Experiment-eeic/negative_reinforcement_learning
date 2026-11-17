@@ -4,7 +4,7 @@ Flappy Bird で「鳥が苦手なコースを選んで練習させると、ラ�
 
 ## 最初に確認すること
 
-- 正式な仕様は **実験計画書（experiment_context_v3.md）** と **担当別の手順書（PDF）** です。このリポジトリには入っていないので、相談者に添付してもらってください。手元にないまま推測で仕様を決めないでください。
+- 正式な仕様は **実験計画書（Markdown）** と **担当別の手順書（PDF）** の**最新版**です（2026-11-17時点：計画書と担当B・Cの手順書は改訂版4.0。担当Aの手順書は改訂版3.0）。古い版を見ている場合は、相談者に最新版を確認してください。これらはこのリポジトリには入っていないので、相談者に添付してもらってください。手元にないまま推測で仕様を決めないでください。
 - 自分が担当A・B・Cのどれを手伝っているのかを、相談者に確認してください。
 - 実際に確定した値は、`config`（担当B）と各担当の受け渡し資料（`docs/`）を優先します。この文書・計画書・configの間に矛盾があれば、実装を止めて相談者に伝えてください。
 
@@ -16,12 +16,18 @@ Flappy Bird で「鳥が苦手なコースを選んで練習させると、ラ�
 | 単一コースの実行・操作列の再生 | A | `flappy_exp/runner.py` |
 | samplers（通常生成とプール混合の選択） | A | `flappy_exp/samplers.py` |
 | evaluate（共通評価、CSVの検査）、video | A | `flappy_exp/evaluate.py` |
-| passability（通過可能性のチェッカー） | C | 未作成 |
-| courses と評価セット（通常・編集の生成、P・M・T） | C | 未作成 |
-| make_pools（B用・C用のプール） | C | 未作成 |
+| passability（通過可能性のチェッカー、成功操作列の再生） | C | `flappy_exp/passability.py` |
+| courses（通常・編集コースの生成と記録） | C | `flappy_exp/courses.py`、`scripts/generate_course_sets.py` |
+| 予備セット P1・P2-train・P2-test と学習曲線用 M | C | `data/courses/`（生成記録は `data/courses/manifest.json`） |
+| make_pools（B用・C用のプール） | C | 作成中（`c/passability` ブランチの `flappy_exp/pools.py`。`main` には未マージ） |
+| 最終評価セット T1・T2・T3 | C | 作成中（`c/passability` ブランチの `data/main/`。`main` には未マージ） |
 | analyze（集計） | C | 未作成 |
-| train_base・train_branch（事前学習と追加学習） | B | 未作成 |
-| config・run_manifest | B | 未作成 |
+| train_base（事前学習） | B | `flappy_exp/train_base.py` |
+| train_branch（3条件の追加学習） | B | 未作成 |
+| config・実行記録（run.json） | B | `configs/`（学習設定の正本）。実行記録は各実行フォルダの `run.json`（`runs/` 以下、git管理外） |
+| 試運転・確認用のスクリプト | 各担当 | `scripts/`（ファイル名の先頭で担当を区別：`a_*`・`b_*` など） |
+
+各部品の現在の状態と注意点は、`docs/agent_notes/` の各担当のファイルに書かれています。この表より新しい情報があれば、そちらを優先してください。
 
 **他の担当のファイルを直接書き換えないでください。** 変更が必要なときは、影響する部品を列挙し、相談者を通じて持ち主に提案してください。
 
@@ -38,11 +44,19 @@ Flappy Bird で「鳥が苦手なコースを選んで練習させると、ラ�
 - **乱数**：用途名で分ける（学習、訓練コース生成、候補生成、同点処理、ランダム選択、P、M、T）。
 - **結果が悪いことを理由に**、再実行・seedの除外・評価コースの作り直しをしない。
 
+## 班で決まったこと（2026-11-17時点。詳細は各担当のノート）
+
+- **学習中の通常コース**：確認なしの `samplers.generate_normal_course` を正式とする（毎エピソード、8段階から独立に選ぶ）。1本ごとの通過可能性の確認は省く。プールと評価セットは、Cの確認済みコースを使う。
+- **P1は評価専用**：事前学習の成立確認（20本コースで平均15本程度）に使い、学習には使わない。
+- **学習seed**：本番は0〜4。予備実験のseedは本番と重ならない値にする（同じ設定・同じseedだと本番と同一のモデルになるため）。
+- **実験版**：本番以外の評価では、実験版を本番と分ける（例 `v4-pilot`）。本番の集計キーと混ざらないようにするため。
+
 ## 環境
 
 - Python 3.12。依存パッケージは `requirements.txt` の版に揃える（flappy-bird-gymnasium **0.4.0** の非公開属性に依存しているため、版を勝手に上げない）。
 - 作業用の仮想環境は `.venv`（git管理外）。試験は `.venv/bin/python -m pytest -q tests` で実行する。
-- 実行先は授業用のAzure VM（Ubuntu 24.04、Tesla T4）。VM上で直接編集せず、GitHubを正本にする。
+- 実行先は授業用のAzure VM（Ubuntu 24.04、4コア、Tesla T4）。班員ごとに別のVMで、互いのVMには入れない（例：Aは aiexp-14、Bは aiexp-11）。VM上で直接編集せず、GitHubを正本にする。
+- PyTorch はVMでは CUDA 12.6 版が入るが、**学習・評価は CPU で行う**（Bの測定で CPU の方が速かった）。
 
 ## 作業の進め方
 
