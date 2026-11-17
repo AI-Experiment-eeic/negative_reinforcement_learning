@@ -34,7 +34,7 @@ def _collect_existing_heights(paths: List[Path]) -> Set[Tuple[int, ...]]:
     for p in paths:
         if p.exists():
             for rec in load_courses_jsonl(p):
-                seen.add(rec.heights)
+                seen.add(tuple(rec.heights))
     return seen
 
 
@@ -101,7 +101,7 @@ def run_eval_sets(out_dir: Path, workers: int | None) -> None:
             workers=workers,
         )
         for r in recs:
-            existing.add(r.heights)
+            existing.add(tuple(r.heights))
         jsonl_path = out_dir / f"{sp['set_name']}.jsonl"
         json_path = out_dir / f"{sp['set_name']}.json"
         save_courses_jsonl(recs, jsonl_path)
@@ -158,7 +158,7 @@ def run_candidates(out_dir: Path, seeds: List[int], count_per_seed: int, workers
             workers=workers,
         )
         for r in recs:
-            existing.add(r.heights)
+            existing.add(tuple(r.heights))
         jsonl_path = out_dir / f"candidates_seed{s}.jsonl"
         save_courses_jsonl(recs, jsonl_path)
         elapsed = time.perf_counter() - t0

@@ -37,7 +37,7 @@ def test_parallel_generation_deterministic_and_unique():
     assert len(recs1) == 4
     assert stats1["duplicates_skipped"] == 0
     assert [r.heights for r in recs1] == [r.heights for r in recs2]
-    assert len({r.heights for r in recs1}) == 4
+    assert len({tuple(r.heights) for r in recs1}) == 4
 
 
 def test_select_bc_pools_ranking_and_sampler_compatibility():

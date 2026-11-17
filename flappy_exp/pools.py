@@ -72,7 +72,7 @@ def _generate_one_worker(task: Tuple[Any, ...]) -> CourseRecord:
             length=length,
             num_edits=num_edits,
             pipe_gap=pipe_gap,
-            verify_gap=verify_gap,
+            safety_gap=verify_gap,
             min_step_diff=min_step_diff,
             exclude_head=exclude_head,
             exclude_tail=exclude_tail,
@@ -142,10 +142,11 @@ def generate_course_set_parallel(
             for rec in executor.map(_generate_one_worker, tasks):
                 if len(accepted) >= count:
                     break
-                if rec.heights in seen:
+                heights_key = tuple(rec.heights)
+                if heights_key in seen:
                     duplicates_skipped += 1
                     continue
-                seen.add(rec.heights)
+                seen.add(heights_key)
                 # 採番を 0..count-1 に揃える
                 final_id = f"{set_name}_{len(accepted):04d}"
                 if rec.course_id != final_id:
