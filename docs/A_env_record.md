@@ -141,6 +141,10 @@
   - Cの検証付き生成器は1本約0.68秒、Aの生成は約0.009ミリ秒。学習中は検証を省く案（Bの案1）を、班の判断材料として示した。
 - **PyTorch・SB3の追加**（Bの依頼）：`requirements.txt` に `stable_baselines3==2.9.2` と `torch==2.9.1`（Linuxは `+cu126`、Macは PyPI版）を、環境マーカーで書き分けて追加した。依存の版は aiexp-14 で `pip freeze` した値。
   - aiexp-14 とMacで、新しい仮想環境にこのファイルだけで導入し、`torch`・SB3が入ること、既存の版が変わらないこと、全試験が通ることを確認した。
+- **学習中の通常コース生成器の決定**（2026-11-17、A決定。Bの案1と同じ）：`samplers.generate_normal_course` を正式とし、1本ごとの通過可能性の確認は省く。
+  - 根拠：上の3,000本の調査と、最も厳しい並びの確認。調査は `scripts/a_survey_normal_passability.py` に残した。
+  - Cの `sample_normal_course_heights` と同じ乱数から同じ高さ列が出ることを、試験 `test_official_normal_generator_matches_c_verified_generator` で固定した。
+  - 全組み合わせの証明ではない。この限界は方法の説明に書く。
 - **Bの試運転モデルでの確認**：`20261117-062252_ppo_try_cpu_dummy4_s0`（SB3 2.9.2、元のゲームで204,800ステップ）を、pickle の項目を復元しない方法（`custom_objects`）で読み込んだ。
   - Bの確認手順を再現し、通過本数 `[11, 1, 2, 16, 1, 17, 1, 2, 2, 8]`（平均6.1）がBの記録と一致した。
   - Aの評価で P1・P2-test・M の220行が `complete` になった。平均通過本数は P1 4.62、P2-test 2.74、M 2.60。

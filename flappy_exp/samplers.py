@@ -8,9 +8,16 @@
 エピソード数・ステップ数を SampledCourseEnv が数える。どちらから選ばれたかは info にだけ入れ、
 観測には加えない。
 
-通常コースの生成器は C の courses が正式版。ここの generate_normal_course は計画書の初期案
-（100〜170px を 10px 刻みの 8 段階から独立に選ぶ）に従った暫定版で、C の生成器を
-normal_generator 引数で差し替えられるようにしてある。
+学習中の通常コースの生成器（2026-11-17 決定）：
+generate_normal_course（100〜170px を 10px 刻みの 8 段階から独立に一様に選ぶ）を正式とし、
+1 本ごとの通過可能性の確認は行わない。理由は次のとおり。
+- C の確認付き生成器 flappy_exp.courses.sample_normal_course_heights と規則は同じで、
+  通過可能なコースについては同じ乱数から同じ高さ列が出る（tests/test_samplers.py で確認）。
+- 確認には 1 本約 0.68 秒かかり（こちらは約 0.009 ミリ秒）、学習速度が生成で決まってしまう。
+- ランダムな通常コース（20 本長）3,000 本が、隙間 100px・90px ともすべて C のチェッカーで
+  通過可能だった。最も厳しい並び（100 と 170 の交互など）も通過可能だった
+  （scripts/a_survey_normal_passability.py、docs/A_env_record.md）。全組み合わせの証明ではない。
+評価用の通常コース（P1・T1 など）は C が確認付きで生成する。normal_generator 引数で別の生成器も渡せる。
 """
 
 from __future__ import annotations
@@ -40,7 +47,10 @@ def purpose_rng(seed: int, purpose: str) -> np.random.Generator:
 
 
 def generate_normal_course(rng: np.random.Generator, length: int = 20) -> Tuple[int, ...]:
-    """通常コース（暫定版）：8 段階の上端高さを独立に一様に選ぶ。C の生成器に置き換える予定。"""
+    """学習中の通常コース（正式版）：8 段階の上端高さを独立に一様に選ぶ。通過可能性の確認はしない。
+
+    確認を省く根拠はモジュールの説明を参照。
+    """
     return tuple(int(x) for x in rng.choice(NORMAL_TOPS, size=length))
 
 

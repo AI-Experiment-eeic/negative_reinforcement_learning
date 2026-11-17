@@ -17,7 +17,7 @@ counts = env.get_counts()                  # VecEnv では env_method("get_count
 - **追跡**：`info` に `course_id`、`course_source`（`"normal"` か `"pool"`）、`pool_name` が入る。**観測には入れていない。**
 - **数える**：`get_counts()` は `{"normal": {"episodes", "steps", "completed"}, "pool": {...}}` を返す。
 - **乱数**：用途名で分けている。混合の選択は `train_mix`、通常コースの生成は `train_normal_course`。並列環境ごとに `stream` を変えること（同じだと全環境が同じコース列になる）。`reset(seed=s)` を呼ぶと、そのseedを混ぜた列で最初からやり直す。
-- **通常コース生成器は暫定版**：`generate_normal_course` は計画書の初期案どおり、100〜170の8段階から独立に選ぶ。**正式版はCの `courses`**。`normal_generator=` 引数で差し替えられる。
+- **学習中の通常コース生成器**（2026-11-17 決定）：`generate_normal_course`（100〜170の8段階から独立に選ぶ）を正式とし、1本ごとの通過可能性の確認は省く。Cの確認付き生成器 `sample_normal_course_heights` と規則は同じで、確認には1本約0.68秒かかるため。ランダムな3,000本がすべて通過可能だったことを根拠にした（`scripts/a_survey_normal_passability.py`）。評価用の通常コース（P1・T1など）は、Cが確認付きで生成する。
 
 ### 確認したこと（`tests/test_samplers.py`）
 
