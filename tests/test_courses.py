@@ -133,3 +133,49 @@ def test_max_attempts_stops_cleanly():
             narrow_gap=30,
             max_attempts_per_course=3,
         )
+
+
+def test_integration_with_samplers_and_evaluate(tmp_path):
+    """生成したコース集が A の CourseSampler および load_eval_set とそのまま連携できる。"""
+    from flappy_exp.courses import (
+        sample_normal_course_heights,
+        save_eval_set_json,
+        to_sampler_pool,
+    )
+    from flappy_exp.evaluate import load_eval_set
+    from flappy_exp.samplers import CourseSampler, SampledCourseEnv
+
+    recs, _ = generate_course_set(
+        count=3,
+        mode="edited",
+        length=20,
+        num_edits=3,
+        set_name="P2-train-test",
+        purpose="integration",
+        rng_purpose="int_rng",
+        rng_seed=9090,
+    )
+
+    # 1. CourseSampler + normal_generator 連携
+    pool = to_sampler_pool(recs)
+    sampler = CourseSampler(
+        condition="C",
+        seed=0,
+        length=20,
+        pool=pool,
+        pool_name="P2-train-test",
+        normal_generator=sample_normal_course_heights,
+        stream="test_stream",
+    )
+    env = SampledCourseEnv(sampler)
+    obs, info = env.reset(seed=42)
+    assert info["course_source"] in ("normal", "pool")
+    assert len(obs) == 12
+
+    # 2. load_eval_set 連携
+    eval_json = tmp_path / "P2-train-test.json"
+    save_eval_set_json(recs, eval_json, set_version="P-v1")
+    eval_set = load_eval_set(eval_json)
+    assert eval_set.set_name == "P2-train-test"
+    assert eval_set.set_version == "P-v1"
+    assert len(eval_set.courses) == 3
