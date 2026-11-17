@@ -72,10 +72,8 @@ def _generate_one_worker(task: Tuple[Any, ...]) -> CourseRecord:
             length=length,
             num_edits=num_edits,
             pipe_gap=pipe_gap,
-            safety_gap=verify_gap,
-            min_step_diff=min_step_diff,
-            exclude_head=exclude_head,
-            exclude_tail=exclude_tail,
+            narrow_gap=verify_gap,
+            steep_threshold=min_step_diff,
             max_attempts=max_attempts,
         )
     raise ValueError(f"未対応の mode です: {mode!r}")
