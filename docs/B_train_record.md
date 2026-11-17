@@ -1,0 +1,128 @@
+# 担当B 作業記録（学習と実行管理）
+
+## 実装開始時の記録（2026-11-17）
+
+| 項目 | 内容 |
+|---|---|
+| 担当 | B（鳥AIの学習と実行管理） |
+| 現在の工程 | 工程1「同じ環境を準備する」完了 → 工程2「元のゲームでPPOを短く試す」へ |
+| 実行先 | Azure VM `aiexp-11`（SSH設定名 `aiexp`。各班員のPCから入れるVMは1台だけなので、Bの学習はすべてこの1台で行う） |
+| 編集先 | 手元Macのリポジトリ、ブランチ `b/train`。VM上では編集・コミットしない |
+| 同期 | Mac → VM を rsync（`.venv`・`runs`・`.DS_Store` を除外）。VM側の作業フォルダは `~/negative_reinforcement_learning` |
+| 取り込んだコミット | `dc0bb48`（main、PR #4 まで。Aの工程1〜6、Cの passability・courses を含む） |
+| データ・モデル・ログ | VMの `runs/<実験版>/<trial｜pilot｜main>/<実行ID>/`（git管理外）。区分の運用は班で確定する |
+| AIが行うこと | 手元Macでのコード・記録の作成、CPUでの小規模な動作確認 |
+| 人間が行うこと | VMへの接続、rsync、VMでの実行と結果の返送、班への共有 |
+
+## aiexp-11 の環境（2026-11-17 05:38 UTC に確認）
+
+| 項目 | 値 |
+|---|---|
+| CPU | 4コア |
+| メモリ | 27GiB（スワップなし） |
+| ディスク空き | 238G |
+| GPU | Tesla T4（16GB）、ドライバ 595.91.07（CUDA 13.2まで対応） |
+| OS標準のPython | 3.12.3 |
+| 授業用 `~/venv` | torch 2.9.1+cu126、`cuda.is_available()=True`（参照のみ。変更していない） |
+| 自動シャットダウン | オフ |
+
+VMの時刻はUTC。ログの時刻もUTCで残る。
+
+### プロジェクト用 `.venv`（VM）
+
+- `python3.12 -m venv .venv` → `pip install -r requirements.txt`。
+- 追加（候補。CPU/GPU比較の前なので未確定）：
+  - `torch==2.9.1+cu126`：`pip install -c requirements.txt torch==2.9.1 --index-url https://download.pytorch.org/whl/cu126 --extra-index-url https://pypi.org/simple`
+  - `stable-baselines3==2.9.2`：`pip install -c requirements.txt stable-baselines3`
+- 確認結果：`torch 2.9.1+cu126 / CUDA 12.6 / cuda.is_available()=True / Tesla T4 / SB3 2.9.2`。
+- `pip freeze` と `requirements.txt` の差分は追加のみ（torchの依存 `nvidia-*-cu12`・`triton`・`sympy`・`networkx`・`Jinja2`・`MarkupSafe`・`filelock`・`fsspec`・`mpmath`・`setuptools`、および `stable_baselines3`）。**共通の版は変わっていない。**
+- Aの試験：`tests/test_passability.py`・`tests/test_courses.py` を除いて全件通過。
+
+### Cの試験について（未解決）
+
+- VMで `tests/test_courses.py`・`tests/test_passability.py` を含めて実行したところ非常に遅く、Ctrl+C でも止まらなかった。どの試験かは特定していない。Bの手元では当面これらを回さない。
+- `courses.generate_normal_course` は1本ごとに通過可能性の探索と実環境再生を行う。学習では毎エピソード通常コースを生成するため、そのまま使うと学習速度が生成で律速される恐れがある。扱いをA・Cと相談する（`docs/agent_notes/B.md`）。
+
+## 工程2 元のゲームでのPPO試運転（`scripts/b_trial_ppo.py`）
+
+### スクリプトの仕様
+
+- 環境：`FlappyBird-v0`、`use_lidar=False`（観測12個）。その他の引数は既定値（`audio_on=False`、`render_mode=None`、`score_limit=None`）。
+- 元のゲームは衝突でしか終わらないため、`max_episode_steps`（既定10,000）で gymnasium の TimeLimit を付ける。上限到達は `truncated` として記録する。成功終端（Aの course_env）は使わない。
+- PPO（`MlpPolicy`）。設定は SB3 2.9.2 の既定値を基本とし、`--ppo-kwargs` で変えた場合も含めて**モデルが実際に持つ値**を `config.json` に記録する。
+- `--device cuda|cpu` を切り替えられる。`cuda` を指定して実際がCPUだった場合は止める。
+- 記録：通過本数（`info["score"]`）、報酬合計、終わり方、実ステップ数、更新回数、学習区間だけのfps、準備と確認の時間、最大メモリ（RSS・GPU）、gitのコミット、各パッケージの版。
+- 学習後に、探索のランダム性を切った方策で元のゲームを `--eval-episodes` 回飛ばす（`reset(seed=1,000,000+k)`）。学習ステップには含めない。最終テストTとは無関係。
+- 保存先：`runs/<実験版>/trial/<実行ID>/`。同じ実行IDへは上書きしない。
+
+### 手元Macでの動作確認（2026-11-17、CPU、torch 2.9.1（CPU版）・SB3 2.9.2、学習の成否は見ていない）
+
+- 指定5,000ステップ・並列環境2（DummyVecEnv）：実ステップ数 8,192（収集単位4,096の倍数に切り上がる）、更新回数20、`config.json`・`episodes.csv`・`progress.csv`・`eval.csv`・`model.zip` を出力し `status=complete`。
+- SubprocVecEnv（並列環境2）でも同様に完了した。
+- 記録されたPPOの実値（SB3 2.9.2の既定）：learning_rate 0.0003、n_steps 2048、batch_size 64、n_epochs 10、gamma 0.99、gae_lambda 0.95、clip_range 0.2、ent_coef 0.0、vf_coef 0.5、max_grad_norm 0.5、net_arch pi/vf とも [64, 64]、活性化 Tanh、Adam（eps 1e-5）、パラメータ数 10,179。
+- 保存した `model.zip` を `PPO.load` で読み込み、Aの `flappy_exp.runner.run_course(..., sb3_policy(model))` で20本コースを飛ばせることを確認した（観測の形が一致）。
+
+### aiexp-11 での試行結果（2026-11-17、1本ずつ順に実行、他の負荷なし）
+
+共通：コミット `dc0bb48` ＋ 本スクリプト（未コミット）、torch 2.9.1+cu126、SB3 2.9.2、指定20万ステップ、DummyVecEnv 並列環境4、学習seed 0、PPOはSB3既定値、`max_episode_steps=10000`。
+
+| 項目 | `--device cuda` | `--device cpu` |
+|---|---|---|
+| 実行ID | `20261117-061919_ppo_try_cuda_dummy4_s0` | `20261117-062252_ppo_try_cpu_dummy4_s0` |
+| 実際のデバイス | cuda（Tesla T4） | cpu（torchスレッド4） |
+| 実ステップ数／更新回数 | 204,800／250（収集単位8,192） | 204,800／250 |
+| 学習区間のfps | **1,246.7** | **1,979.6**（GPUの約1.6倍） |
+| 学習時間 | 164.3秒 | 103.5秒 |
+| 最大RSS | 1,414 MiB | 606 MiB |
+| GPUメモリ（最大確保） | 17.5 MiB | — |
+| エピソード数（打切り） | 3,290（0） | 3,010（0） |
+| 学習中の通過本数（直近100の平均／最大） | 0.92／2 | 2.81／16 |
+| 学習後の決定論的確認10回（平均／最大） | 1.0／1 | 6.1／17 |
+
+- SB3が「MlpPolicyのPPOは主にCPU向けで、GPUでは利用率が低く遅くなり得る」と警告を出した。実測でもCPUの方が速く、メモリも少なかった。
+- 通過本数は0本から伸びており、観測と終了の扱いに明らかな問題は見られない。
+- 通過本数の差（cuda 0.92 対 cpu 2.81）は、seed 1つずつの比較であり、GPUとCPUの数値計算の違いで経験列が分かれた結果である。学習の質の差とは結論しない。
+- `max_rss_children_mib` が本体と同じ値になっているのは、開始時に git を子プロセスで呼んだときの記録と考えられる。DummyVecEnvでは子プロセスの環境はないので、この値は使わない。
+
+### 暫定の判断（班で確定する）
+
+- 実行デバイスは **CPU** を提案する。PyTorchのビルドは、測定に使った 2.9.1+cu126 のまま `device="cpu"` で使う案と、CPU版のビルドに替える案がある（CPU版に替える場合は測り直す）。
+- 単独で約2,000 fpsなら、追加学習1,500万ステップは単純計算で約2.1時間、事前学習250万ステップは約21分になる。ただし、同時実行時の合計fps（工程3）と、コース指定環境・コース選択の処理を加えたときの速度は未測定。
+
+## 工程3 同時実行の測定（aiexp-11、2026-11-17、コミット `4bc9f38`）
+
+条件：`--device cpu --torch-threads 1`、DummyVecEnv 並列環境4、指定20万ステップ（実204,800）、PPOはSB3既定値。同時に起動した本数だけを変え、ほかの処理は動かしていない。
+
+| 同時実行数 | 1本あたりのfps | 合計fps | 1本あたりの最大RSS |
+|---|---|---|---|
+| 1（`conc1`） | 2,025 | 2,025 | 606 MiB |
+| 3（`conc3`、seed 0〜2） | 1,942〜1,949 | **約5,840** | 約606 MiB |
+| 4（`conc4`、seed 0〜3） | 1,841〜1,850 | **約7,380** | 約605 MiB |
+
+（参考：torchスレッド4で1本だけ動かした場合は1,980 fps。スレッドを増やしても速くならなかった。）
+
+- 4コアのVMで、4本までは同時実行数にほぼ比例して合計fpsが伸びた。5本以上は未測定（コア数を超えるので伸びない見込み）。
+- メモリは1本あたり約0.6GiBで、27GiBに対して余裕がある。
+- **再現性**：同じ設定（CPU、torchスレッド1、seed 0）の `conc1`・`conc3`・`conc4` の seed 0 は、通過本数（直近100の平均2.46）が一致した。同時実行数を変えても、同じseedは同じ結果になった。一方、torchスレッド4の実行（2.81）とは一致しない。**本番ではtorchスレッド数をconfigで固定して記録する。**
+- GPUでも、同じ設定の2回（`061426`・`061919`）は同じ結果（0.92）になった。
+
+### 時間の見積もり（単純計算。コース指定環境・コース選択・Mの評価の負荷は含まない）
+
+| 作業 | 学習量 | 3本同時（約5,840 fps） | 4本同時（約7,380 fps） |
+|---|---|---|---|
+| 事前学習（5 seed） | 250万 | 約7分 | 約6分 |
+| 追加学習（5 seed × 3条件） | 1,500万 | 約43分 | 約34分 |
+
+- 1台（aiexp-11）でも、5 seed・計画どおりの学習量で十分に収まる見込み。seedを3に減らす必要は、今のところない。
+- 案：**同じseedのA・B・Cの3本を同時に動かし、seedを順に進める**（条件間で負荷が等しくなり、1コアをMの評価や監視に残せる）。
+
+### 暫定の判断（班で確定する）
+
+- 実行デバイスは **CPU**、torchスレッド数は **1**（1本あたり）を提案する。PyTorchは測定に使った 2.9.1+cu126 のビルドを `device="cpu"` で使う。
+- SB3 は 2.9.2。
+
+### 未確認
+
+- 5本以上の同時実行。
+- Aの course_env・samplers を使ったときの速度。
+- 事前学習50万ステップで、20本コースの平均15本程度に届くか（Day 2の予備確認）。
