@@ -64,7 +64,8 @@ def test_long_flight_ids_heights_and_observation():
     while info["score"] < len(LONG_COURSE):
         obs, _, terminated, truncated, info = env.step(simple_controller(env))
         assert not truncated
-        assert not terminated, f"簡易制御が {info['score']} 本目で衝突した"
+        assert info["end_reason"] != "collision", f"簡易制御が {info['score']} 本目で衝突した"
+        assert terminated == (info["score"] == len(LONG_COURSE))
         assert np.allclose(obs, expected_obs(env))
 
         ids = [p["pipe_id"] for p in info["pipes"]]
