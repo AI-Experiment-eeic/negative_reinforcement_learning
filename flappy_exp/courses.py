@@ -331,3 +331,95 @@ def find_duplicate_heights(
             for id_a in map_a[key]:
                 duplicates.append((id_a, rec_b.course_id, key))
     return duplicates
+
+
+def to_sampler_pool(records: Sequence[CourseRecord]) -> List[Dict]:
+    """CourseRecord の列を flappy_exp.samplers.CourseSampler の pool 引数形式へ変換する。"""
+    return [
+        {"course_id": rec.course_id, "heights": list(rec.heights)}
+        for rec in records
+    ]
+
+
+def to_eval_set_dict(
+    records: Sequence[CourseRecord],
+    *,
+    set_version: str = "P-v1",
+    set_name: Optional[str] = None,
+    purpose: Optional[str] = None,
+) -> Dict:
+    """CourseRecord の列を flappy_exp.evaluate.load_eval_set 互換の dict 形式へ変換する。"""
+    if not records:
+        raise ValueError("records が空です")
+    resolved_name = set_name or records[0].set_name
+    resolved_purpose = purpose or records[0].purpose
+    return {
+        "set_name": resolved_name,
+        "set_version": set_version,
+        "purpose": resolved_purpose,
+        "courses": [
+            {
+                "course_id": rec.course_id,
+                "heights": list(rec.heights),
+                "length": rec.length,
+                "pipe_gap": rec.pipe_gap,
+                "rule_version": rec.rule_version,
+                "rng_purpose": rec.rng_purpose,
+                "rng_seed": rec.rng_seed,
+                "edited_pipe_ids": list(rec.edited_pipe_ids),
+                "adjacent_diffs": list(rec.adjacent_diffs),
+                "passability_verified": rec.passability_verified,
+                "verification_gap": rec.verification_gap,
+                "steps_to_goal": rec.steps_to_goal,
+            }
+            for rec in records
+        ],
+    }
+
+
+def save_eval_set_json(
+    records: Sequence[CourseRecord],
+    path: str | Path,
+    *,
+    set_version: str = "P-v1",
+    set_name: Optional[str] = None,
+    purpose: Optional[str] = None,
+) -> None:
+    """flappy_exp.evaluate.load_eval_set で直接読み込める JSON ファイルとして保存する。"""
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = to_eval_set_dict(
+        records, set_version=set_version, set_name=set_name, purpose=purpose
+    )
+    out_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def sample_normal_course_heights(
+    rng,
+    length: int = 20,
+    *,
+    pipe_gap: int = 100,
+    max_attempts: int = 200,
+) -> Tuple[int, ...]:
+    """flappy_exp.samplers.CourseSampler(normal_generator=...) 用の正式な通常コース生成器。
+
+    np.random.Generator と random.Random の両方を受け付け、100〜170px の8段階から
+    独立に選んだうえで、通過可能性チェッカーを通過した高さ列のみを返す。
+    """
+    if length < 1:
+        raise ValueError("length は 1 以上を指定してください")
+    for _ in range(max_attempts):
+        if hasattr(rng, "choice") and hasattr(rng, "integers"):
+            # numpy.random.Generator
+            heights = tuple(int(x) for x in rng.choice(NORMAL_HEIGHTS, size=length))
+        else:
+            # random.Random
+            heights = tuple(int(rng.choice(NORMAL_HEIGHTS)) for _ in range(length))
+        res = check_course_passability(heights, pipe_gap=pipe_gap)
+        if res.passable:
+            return heights
+    raise CourseGenerationError(
+        f"通常コース（length={length}）が上限 {max_attempts} 回以内に生成できませんでした"
+    )
