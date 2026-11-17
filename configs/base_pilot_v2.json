@@ -1,12 +1,12 @@
 {
   "config_id": "base-pilot-v2",
-  "description": "事前学習の予備実験 v2。v1（50万ステップ）ではP1の平均が6.45本で目安（15本程度）に届かなかったため、学習量だけを300万ステップに延ばし、25万ステップごとの途中モデルをP1で評価して、必要な学習量を決める。seedのばらつきを見るため seed 0・1 の2本。本番用ではない。",
+  "description": "事前学習の予備実験 v2。v1（50万ステップ）ではP1の平均が6.45本で目安（15本程度）に届かなかったため、学習量だけを300万ステップに延ばし、25万ステップごとの途中モデルをP1で評価して、必要な学習量を決める。seedは本番（0〜4）と重ならない 100・101 を使う（同じseed・同じ設定だと本番と同一のモデルになり、予備実験で成績を見たモデルが本番に入ってしまうため）。本番用ではない。",
   "experiment_version": "v4",
   "category": "pilot",
   "stage": "base",
   "train_seeds": [
-    0,
-    1
+    100,
+    101
   ],
   "total_steps": 3000000,
   "checkpoint_every": 250000,
@@ -24,7 +24,7 @@
   "course_selection": {
     "condition": "A",
     "normal_generator": "a_provisional",
-    "note": "a_provisional = flappy_exp.samplers.generate_normal_course（8段階から選ぶだけ、検証なし）。c_verified = flappy_exp.courses.sample_normal_course_heights（1本ごとに通過可能性を検証）。学習中にどちらを使うかはA・Cと決める。"
+    "note": "a_provisional = flappy_exp.samplers.generate_normal_course（8段階から選ぶだけ、検証なし）。学習中の通常コースは検証を省く方針（Bの案1）でA・Cと合意済み（2026-11-17、docs/agent_notes/A.md・C.md）。通常分布の通過可能性はA（ランダム3,000本と厳しい並び）とC（P1の100本）が確認した。全組み合わせの証明ではない。"
   },
   "ppo": {
     "policy": "MlpPolicy",
