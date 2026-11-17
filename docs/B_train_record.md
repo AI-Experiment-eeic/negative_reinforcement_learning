@@ -126,3 +126,26 @@ VMの時刻はUTC。ログの時刻もUTCで残る。
 - 5本以上の同時実行。
 - Aの course_env・samplers を使ったときの速度。
 - 事前学習50万ステップで、20本コースの平均15本程度に届くか（Day 2の予備確認）。
+
+## 工程4・5 事前学習 train_base の準備（2026-11-17）
+
+### 作ったもの
+
+- `configs/base_pilot_v1.json`：事前学習の予備実験用の設定（seed 0、50万ステップ、途中モデルは10万ステップごと、CPU、torchスレッド1、DummyVecEnv 並列環境4、PPOはSB3 2.9.2 の既定値を明記、通常コースはAの暫定生成器 `a_provisional`、学習後に P1 で評価）。
+- `flappy_exp/train_base.py`：Aの `SampledCourseEnv` + `CourseSampler(condition="A")` で学習し、途中モデル・最終モデル・実行記録を保存し、学習後に Aの `evaluate` で評価する。
+
+### 手元Macでの確認（CPU、torch 2.9.1（CPU版）、SB3 2.9.2。学習の成否は見ていない）
+
+- 指定3万ステップ（`--total-steps` で上書き → 区分は trial）：実ステップ32,768、`run.json`・`episodes.csv`・`progress.csv`・`model.zip` を出力。終わり方は全て `collision`、`truncated` は0。Aの `evaluate` で P1（100コース）の評価が `status=complete` で完了し、結果が `run.json` に入った。
+- 途中モデル：保存間隔を8,192にした設定で、`model_8192_steps.zip`・`model_16384_steps.zip` が保存された。`PPO.load` で読み込め、16,384ステップの方は最適化器の状態（12項目）も復元された。8,192ステップの方は最初の更新より前に保存されるため、最適化器の状態は空だった（正常）。
+- **再現性**：同じ設定・同じseedで2回学習し、`episodes.csv` が完全に一致した。
+- Cの `sample_normal_course_heights`（検証付きの通常コース生成）は、手元Macで1本あたり約0.6秒（長さ20、5本の平均）。学習中に毎エピソード使うと遅すぎるため、A・Cに相談中（`docs/agent_notes/B.md`）。
+
+### 注意
+
+- 途中モデル `model_<N>_steps.zip` はNステップに達した時点（収集の途中）で保存されるため、中身はそれ以前に終わった更新までの結果。分岐学習でMの評価間隔を決めるときに考慮する。
+- Aの `evaluate` の評価実行IDは日本時間、Bの実行IDはUTCで付いている。
+
+### 未実施
+
+- aiexp-11 での予備実験（seed 0、50万ステップ）。
