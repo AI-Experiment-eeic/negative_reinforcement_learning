@@ -15,7 +15,7 @@ from flappy_exp.courses import (
     CourseGenerationError,
     CourseRecord,
     NORMAL_HEIGHTS,
-    RULE_VERSION,
+    DEFAULT_RULE_VERSION,
     _generate_single_edited_course,
     _generate_single_normal_course,
     save_courses_jsonl,
@@ -180,7 +180,7 @@ def generate_course_set_parallel(
         "slots_evaluated": next_slot,
         "duplicates_skipped": duplicates_skipped,
         "workers": n_workers,
-        "rule_version": RULE_VERSION,
+        "rule_version": DEFAULT_RULE_VERSION,
     }
     return accepted, stats
 
