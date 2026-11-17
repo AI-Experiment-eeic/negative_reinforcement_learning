@@ -315,31 +315,41 @@ def replay_actions_in_env(
     *,
     pipe_gap: int = 100,
 ) -> Dict:
-    """実環境（CourseFlappyBirdEnv）で操作列を再生し、結果と途中経過を返す。"""
+    """実環境（CourseFlappyBirdEnv）で操作列を再生し、結果と途中経過を返す。
+
+    環境は L 本の得点到達（成功）でも terminated=True で終わる（担当A 工程3の終端契約）。
+    そのため、終了理由 info["end_reason"] が "collision" のときだけ衝突として扱う。
+    """
     env = CourseFlappyBirdEnv(pipe_gap=pipe_gap)
     try:
         env.reset(options={"course": list(course)})
         score = 0
         crashed = False
         crash_step: Optional[int] = None
+        end_reason: Optional[str] = None
+        executed = 0
         last_pipes = env.pipes_state()
 
         for step_idx, action in enumerate(actions, start=1):
-            _, _, terminated, _, info = env.step(int(action))
+            _, _, terminated, truncated, info = env.step(int(action))
+            executed = step_idx
             score = int(info["score"])
             last_pipes = info["pipes"]
-            if terminated:
-                crashed = True
-                crash_step = step_idx
+            if terminated or truncated:
+                end_reason = info["end_reason"]
+                if end_reason == "collision":
+                    crashed = True
+                    crash_step = step_idx
                 break
 
-        reached_goal = (not crashed) and (score >= len(course))
+        reached_goal = end_reason == "success"
         return {
             "success": reached_goal,
             "crashed": crashed,
             "crash_step": crash_step,
             "score": score,
-            "steps_executed": crash_step if crashed else len(actions),
+            "steps_executed": executed,
+            "end_reason": end_reason,
             "last_pipes": last_pipes,
         }
     finally:
