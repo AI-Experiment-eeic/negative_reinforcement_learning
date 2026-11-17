@@ -1,0 +1,61 @@
+{
+  "config_id": "base-pilot-v2",
+  "description": "事前学習の予備実験 v2。v1（50万ステップ）ではP1の平均が6.45本で目安（15本程度）に届かなかったため、学習量だけを300万ステップに延ばし、25万ステップごとの途中モデルをP1で評価して、必要な学習量を決める。seedのばらつきを見るため seed 0・1 の2本。本番用ではない。",
+  "experiment_version": "v4",
+  "category": "pilot",
+  "stage": "base",
+  "train_seeds": [
+    0,
+    1
+  ],
+  "total_steps": 3000000,
+  "checkpoint_every": 250000,
+  "log_every": 100000,
+  "device": "cpu",
+  "torch_threads": 1,
+  "n_envs": 4,
+  "vec_env": "dummy",
+  "env": {
+    "pipe_gap": 100,
+    "course_length": 20,
+    "max_episode_steps": 5000,
+    "note": "max_episode_steps は安全のための上限。20本コースは約800ステップで成功か衝突になるので、到達しない想定（到達数を記録する）。"
+  },
+  "course_selection": {
+    "condition": "A",
+    "normal_generator": "a_provisional",
+    "note": "a_provisional = flappy_exp.samplers.generate_normal_course（8段階から選ぶだけ、検証なし）。c_verified = flappy_exp.courses.sample_normal_course_heights（1本ごとに通過可能性を検証）。学習中にどちらを使うかはA・Cと決める。"
+  },
+  "ppo": {
+    "policy": "MlpPolicy",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 64,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "policy_kwargs": {
+      "net_arch": {
+        "pi": [
+          64,
+          64
+        ],
+        "vf": [
+          64,
+          64
+        ]
+      },
+      "activation_fn": "tanh"
+    }
+  },
+  "eval_after_training": {
+    "sets": [
+      "data/courses/P1.json"
+    ],
+    "note": "学習ステップには含めない。P1は予備セット（最終テストTではない）。"
+  }
+}
