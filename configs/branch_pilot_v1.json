@@ -1,0 +1,58 @@
+{
+  "config_id": "branch-pilot-v1",
+  "description": "分岐学習（3条件の追加学習）の予備実験・小規模確認用。予備実験の共通モデル（base_seed100・101）から A・B・C を独立に分岐する。プールは本番のプールができるまで、Cの予備セット P2-train を B・C の両方に使う（仕組みの確認だけが目的で、B・Cの比較には使わない）。本番用ではない。",
+  "experiment_version": "v4",
+  "category": "pilot",
+  "stage": "branch",
+  "conditions": ["A", "B", "C"],
+  "train_seeds": [100, 101],
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "log_every": 100000,
+  "device": "cpu",
+  "torch_threads": 1,
+  "n_envs": 4,
+  "vec_env": "dummy",
+  "env": {
+    "pipe_gap": 100,
+    "course_length": 20,
+    "max_episode_steps": 5000
+  },
+  "course_selection": {
+    "pool_prob": 0.5,
+    "normal_generator": "default",
+    "note": "通常コースは CourseSampler の既定値（samplers.generate_normal_course、確認なし）。班で合意済み。pool_prob はエピソード開始時にプールを選ぶ確率（ステップの割合ではない）。"
+  },
+  "pools": {
+    "B": "data/courses/P2-train.json",
+    "C": "data/courses/P2-train.json",
+    "note": "パスの {seed} は学習seedに置き換わる。本番では Cの make_pools の出力（seedごとのB用・C用プール）を指定する。"
+  },
+  "base": {
+    "required_category": "pilot",
+    "note": "分岐元は train_base の complete な実行フォルダ（--base-run で指定）。区分が required_category と一致しないと止める。"
+  },
+  "curve": {
+    "set": "data/courses/M.json",
+    "every": 100000,
+    "note": "学習曲線用。追加学習0ステップ（分岐直後）と、以後 every ステップを超えた最初の収集の開始時（直前の更新まで反映した重み）に評価する。評価のステップ・時間は学習量に含めない。最終テストTは使わない。"
+  },
+  "ppo": {
+    "policy": "MlpPolicy",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 64,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "policy_kwargs": {
+      "net_arch": {"pi": [64, 64], "vf": [64, 64]},
+      "activation_fn": "tanh"
+    },
+    "note": "分岐ではPPOの設定は共通モデルから引き継ぐ。ここの値は確認用で、読み込んだモデルの実値と一致しなければ止める。"
+  }
+}
