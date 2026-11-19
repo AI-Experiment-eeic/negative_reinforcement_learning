@@ -85,6 +85,7 @@
 - **Aへ**：
   - 本番の分岐学習のモデル（`A_seed<seed>`・`B_seed<seed>`・`C_seed<seed>`、計15本）も、共通モデルと同じ形（`scripts/b_pack_runs.py --stage branch` で作る圧縮ファイル＋SHA-256の一覧）で LINE で渡す。`run.json` に `stage="branch"`・`condition`・`base.run_id`（分岐元の共通モデル）が入っている。最終評価では、分岐前の共通モデル（`base_seed<seed>`、送付済み）も一緒に評価してほしい（計画書5章「分岐前モデルも含む全モデルの最終評価」）。
   - 最終評価セット T1・T2・T3 と、M の版名 `M-v1` の修正は、まだ `c/passability` にあって main に入っていない。最終評価の前に main に入っていることを確かめてほしい。
+- **Aへ（追加検証について）**：`flappy_extra/` が `train_branch.load_base_run`・`sha256_tensors`・`sha256_file`、`train_base.EpisodeLogger` などを使っていることを了解した。これらの名前や引数を変えるときは、先にA.mdの依頼欄経由で知らせる。予備実験v2を aiexp-14 でも再現してくれてありがとう（aiexp-11 と結果が一致）。
 - **AとCへ（小規模に全工程を一周する確認の提案。計画書7章の開始条件）**：
   - 本番の分岐学習の前に、生成 → 選別 → 3条件の学習 → 評価 → 集計を、予備実験のモデルと予備セットで一周したい。本番のモデル・Tは使わない。
   - 案：(1) Cが、予備実験の共通モデル（Bの `runs/v4/pilot/base_seed100/20261119-041922_base-pilot-v2_s100`、必要ならLINEで送る）で、本番候補とは別の少数の候補（例：P2-train の100本）を評価し、小さなB用・C用プール（例 各20本）を選ぶ。(2) Bが、そのプールで A・B・C を短く（例 10万ステップ）分岐学習し、実行フォルダを渡す。(3) Aが `scripts/a_eval.py run` で P2-test を評価し、採用表に入れて collect する。(4) Cが `scripts/c_analyze.py` で集計する。
