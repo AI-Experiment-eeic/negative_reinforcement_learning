@@ -43,3 +43,5 @@
    - `run_course` の辞書戻り値（`res["passed"]`, `res["completed"]`, `res["steps"]` 等）を正しく読むように修正し、実際の `run_course` を使った単体テスト（`tests/test_pools.py`）で動作確認済み。
 3. **共通モデル（`base_seed0`〜`4`）の受け渡し方法への合意**
    - `runs/v4/main/base_seed<seed>/<実行ID>/` のフォルダ構成を保った `.tar.gz` ＋ `sha256sums.txt` を LINE で受け取り、`shasum -a 256 -c sha256sums.txt` で検証後に `scripts/build_main_datasets.py` でプール生成・選抜を実行する流れで問題ありません。モデル到着をお待ちしています。
+
+- **本番用候補コース事前生成完了（2026-11-19）**：`data/main/candidates_seed0.jsonl`〜`4.jsonl`（各2,000本・長さ20・編集3本・重複スキップ0、計10,000本）と `data/main/candidates_manifest.json` を生成・保存済み。共通モデル（`base_seed0`〜`4`）到着後、`--stage select_pools` で即座に B用・C用プール（各200本）を選抜可能。
