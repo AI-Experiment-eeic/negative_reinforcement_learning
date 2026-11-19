@@ -3,7 +3,7 @@
 - 候補：本実験の編集規則と同じ範囲（Cの generate_edited_course と同じ規則）で、検証なしに大量に作る。
   通常の高さ（100〜170、8段階）を並べ、最初の3本と最後の1本を除く位置から num_edits 本を選び、
   直前との差が 80px 以上になる高さ（50〜250、10px刻み）に変える。
-- random（条件B'用）：候補を作った順に、通過可能性の確認を通ったものを採用する。
+- random（条件E用、旧称B'）：候補を作った順に、通過可能性の確認を通ったものを採用する。
 - teacher（条件D用、作問AI）：候補を作問AIの予測で並べ、難しい（予測される通過本数が少ない）ものから採用する。
   偏りを防ぐため、最も起きやすい失敗の型ごとに最低限の割合（min_share）を確保する。
 - どちらも、禁止集合（P・M・T・プールなど既存のコース）と、すでに採用したコースと同じ並びは使わない。
@@ -114,8 +114,12 @@ def generate(
     forbidden: Optional[Set[Tuple[int, ...]]] = None,
     workers: int = 1,
     id_prefix: str = "X",
+    verify: bool = True,
 ) -> Tuple[List[Dict], Dict]:
-    """mode="random"（B'）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。"""
+    """mode="random"（E）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
+
+    verify=False は、作問AIの学習データを集めるために鳥を飛ばすだけのコースに使う（出題には使わない）。
+    """
     if mode not in ("random", "teacher"):
         raise ValueError(f"mode は random か teacher です: {mode}")
     if mode == "teacher" and model is None:
@@ -137,7 +141,10 @@ def generate(
         order = _teacher_order(cands, count, min_share)
     else:
         order = cands
-    accepted = _verify_in_order(order, count, workers, stats)
+    if verify:
+        accepted = _verify_in_order(order, count, workers, stats)
+    else:
+        accepted = [dict(c) for c in order[:count]]
     if len(accepted) < count:
         raise RuntimeError(f"{mode}: 確認済みのコースが {len(accepted)}/{count} 本しか作れませんでした: {stats}")
 
@@ -145,6 +152,7 @@ def generate(
         c["course_id"] = f"{id_prefix}_{i:04d}"
         c["heights"] = list(c["heights"])
         c["source"] = mode
+    stats["verify"] = verify
     stats["accept_rate"] = round(count / stats["verified"], 4) if stats["verified"] else None
     if model is not None:
         stats["mean_predicted_passed"] = float(np.mean([c["predicted_passed"] for c in accepted]))

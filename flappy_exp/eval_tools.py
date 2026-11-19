@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from flappy_exp.evaluate import EvalSet, ModelEntry, run_evaluation, sb3_ppo_loader
 
-BRANCH_CONDITIONS = ("A", "B", "C")
+BRANCH_CONDITIONS = ("A", "B", "C", "D", "E")  # D・E は担当Aの提案（班の合意待ち）
 FINAL_TEST_SET_NAMES = ("T1", "T2", "T3")
 
 
@@ -57,7 +57,7 @@ def find_run_dirs(paths: Iterable[os.PathLike]) -> List[Path]:
 
 
 def condition_of(run: Dict[str, Any]) -> str:
-    """run.json から評価の条件名（base / A / B / C）を決める。"""
+    """run.json から評価の条件名（base / A / B / C / D / E）を決める。"""
     stage = run.get("stage")
     if stage == "base":
         return "base"
@@ -120,7 +120,7 @@ def select_models(run_dirs: Sequence[os.PathLike], *, category: Optional[str] = 
         raise RunSelectionError(
             "同じ（条件, seed）の実行が複数あります。採用する実行のフォルダだけを指定してください:\n" + "\n".join(lines)
         )
-    return sorted(entries, key=lambda e: (("base", "A", "B", "C").index(e.condition), e.train_seed))
+    return sorted(entries, key=lambda e: ((("base",) + BRANCH_CONDITIONS).index(e.condition), e.train_seed))
 
 
 def is_final_test(eval_set: EvalSet) -> bool:

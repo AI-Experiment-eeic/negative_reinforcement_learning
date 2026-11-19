@@ -221,7 +221,7 @@ def test_input_checks(tmp_path, eval_sets):
         run_evaluation(models() + [ModelEntry("A_seed0_v2", "A", 0, lambda: gap_controller())],
                        eval_sets, out_dir=tmp_path, experiment_version="t")
     with pytest.raises(ValueError):  # 条件名の誤り
-        run_evaluation([ModelEntry("X", "D", 0, lambda: gap_controller())], eval_sets,
+        run_evaluation([ModelEntry("X", "Z", 0, lambda: gap_controller())], eval_sets,
                        out_dir=tmp_path, experiment_version="t")
     with pytest.raises(ValueError):
         run_evaluation([], eval_sets, out_dir=tmp_path, experiment_version="t")
