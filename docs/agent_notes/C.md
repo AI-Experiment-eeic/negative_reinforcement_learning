@@ -29,4 +29,4 @@
 
 - 工程1〜3（通過可能性チェッカー、コース生成、`P1`/`P2-train`/`P2-test`/`M`）：完了
 - 工程6（`T1`/`T2`/`T3` 確定生成、候補2,000本×seed並列生成・B/Cプール選抜パイプライン `flappy_exp/pools.py`）：実装・テスト完了（プール選抜は `base_seed0`〜`base_seed4` 到着待ち）
-- 工程7（評価結果の集計・分析モジュール `flappy_exp/analyze.py` + `scripts/c_analyze.py`）：これから実装
+- 工程7（評価結果の集計・分析モジュール `flappy_exp/analyze.py` + `scripts/c_analyze.py`）：実装・テスト完了（`a_eval.py collect` 出力CSV対応、`seed_metrics.csv` / `condition_summary.csv` / `pairwise_comparisons.csv` / `collision_breakdown.csv` / `summary.md` を出力）
