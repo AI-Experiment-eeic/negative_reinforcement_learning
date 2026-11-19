@@ -278,3 +278,20 @@ VMの時刻はUTC。ログの時刻もUTCで残る。
 ### 別のVMでの再現（Aの確認、2026-11-19、`a/extra-train` の A.md）
 
 - Aが aiexp-14 で `configs/base_pilot_v2.json`（seed 100・101）をそのまま実行し、`scripts/b_eval_checkpoints.py` で P1 を評価した。2 seed の平均は 150万 11.1 → 175万 17.6 → 200万 18.0 → 250万 16.0 → 300万 19.4 で、aiexp-11 の結果と一致した（表示桁の範囲で）。**同じ設定・seedなら、別のVMでも同じ学習結果になる**ことの確認になる。
+
+## 本番前の全工程の確認（Bの部分、aiexp-11、2026-11-19、コミット `c990143`）
+
+本番の config `configs/branch_main_v1.json`・本番の共通モデル（base-main-v1）・Cの本番プール（`data/main/pools/`、SHA-256照合済み）を使い、学習量だけ `--total-steps 50000` に上書きして（区分は自動で `trial`）、seed 0・1 × A・B・C の6本を同時に実行した。
+
+| モデル | 区分 | 状態 | 実ステップ | 分岐直後の重み／最適化器 SHA-256 | プール | エピソード（通常, プール） |
+|---|---|---|---|---|---|---|
+| A_seed0 | trial | complete | 57,344 | 1ae2b0587a／a3c30b8a38 | なし | 109, 0 |
+| B_seed0 | trial | complete | 57,344 | 1ae2b0587a／a3c30b8a38 | B_seed0 | 63, 65 |
+| C_seed0 | trial | complete | 57,344 | 1ae2b0587a／a3c30b8a38 | C_seed0 | 72, 70 |
+| A_seed1 | trial | complete | 57,344 | 702136e0a4／a4bb0c5103 | なし | 120, 0 |
+| B_seed1 | trial | complete | 57,344 | 702136e0a4／a4bb0c5103 | B_seed1 | 54, 74 |
+| C_seed1 | trial | complete | 57,344 | 702136e0a4／a4bb0c5103 | C_seed1 | 75, 84 |
+
+- 同じseedの A・B・C は出発点が一致し、seed が違えば出発点も違う（seed 0 と 1 で別の共通モデル）。
+- 各条件が正しいプール（`B_seed<seed>`・`C_seed<seed>`）を読み、B・C はエピソードのほぼ半分がプールから選ばれた。
+- 本番の config・共通モデル・プールが、本番と同じ流れでつながることを確かめた。6本は `scripts/b_pack_runs.py --category trial --stage branch` でまとめて A に渡し、A の評価（P2-test、実験版 `v4-trial`）と C の集計を通す。本番の集計には使わない。
