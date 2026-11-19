@@ -1,0 +1,64 @@
+{
+  "config_id": "base-main-v1",
+  "description": "本番の事前学習（共通モデル base_seed0〜4）。学習量は、予備実験v2（seed 100・101）の途中モデルでP1の2 seed平均が初めて15本を超えた175万ステップ（17.58本）。決め方はv2の実行前に3人で合意済み。PPOの設定・環境・通常コースの生成は予備実験と同じ。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "base",
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "total_steps": 1750000,
+  "checkpoint_every": 250000,
+  "log_every": 100000,
+  "device": "cpu",
+  "torch_threads": 1,
+  "n_envs": 4,
+  "vec_env": "dummy",
+  "env": {
+    "pipe_gap": 100,
+    "course_length": 20,
+    "max_episode_steps": 5000,
+    "note": "max_episode_steps は安全のための上限。20本コースは約800ステップで成功か衝突になるので、到達しない想定（到達数を記録する）。"
+  },
+  "course_selection": {
+    "condition": "A",
+    "normal_generator": "default",
+    "note": "CourseSampler の既定値（samplers.generate_normal_course、1本ごとの確認なし）。学習中の通常コースは確認を省く方針でA・Cと合意済み（2026-11-17）。"
+  },
+  "ppo": {
+    "policy": "MlpPolicy",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 64,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "policy_kwargs": {
+      "net_arch": {
+        "pi": [
+          64,
+          64
+        ],
+        "vf": [
+          64,
+          64
+        ]
+      },
+      "activation_fn": "tanh"
+    }
+  },
+  "eval_after_training": {
+    "sets": [
+      "data/courses/P1.json"
+    ],
+    "note": "通常学習の成立確認。学習ステップには含めない。P1は予備セット（最終テストTではない）。"
+  }
+}

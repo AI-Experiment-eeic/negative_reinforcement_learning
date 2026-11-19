@@ -1,0 +1,77 @@
+{
+  "config_id": "branch-main-v1",
+  "description": "本番の分岐学習（3条件 × seed 0〜4）。分岐元は本番の共通モデル base_seed0〜4（base-main-v1、175万ステップ）。B・C のプールは、Cが各seedの共通モデルで候補2,000コースを評価して選んだもの（B用：一様ランダム200、C用：通過本数が少ない200）。追加学習量は計画書の100万ステップ。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "branch",
+  "conditions": [
+    "A",
+    "B",
+    "C"
+  ],
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "log_every": 100000,
+  "device": "cpu",
+  "torch_threads": 1,
+  "n_envs": 4,
+  "vec_env": "dummy",
+  "env": {
+    "pipe_gap": 100,
+    "course_length": 20,
+    "max_episode_steps": 5000
+  },
+  "course_selection": {
+    "pool_prob": 0.5,
+    "normal_generator": "default",
+    "note": "通常コースは CourseSampler の既定値（samplers.generate_normal_course、確認なし）。班で合意済み。pool_prob はエピソード開始時にプールを選ぶ確率（ステップの割合ではない）。"
+  },
+  "pools": {
+    "B": "data/main/pools/pool_B_seed{seed}.json",
+    "C": "data/main/pools/pool_C_seed{seed}.json",
+    "note": "Cの scripts/build_main_datasets.py --stage select_pools の出力（save_sampler_pool_json 形式）。{seed} は学習seed。run.json にファイルの SHA-256 とコース数を残す。"
+  },
+  "base": {
+    "required_category": "main",
+    "note": "分岐元は本番の共通モデル（区分 main、complete）。--base-run で runs/v4/main/base_seed<seed>/<実行ID> を指定する。"
+  },
+  "curve": {
+    "set": "data/courses/M.json",
+    "every": 100000,
+    "note": "学習曲線用。追加学習0ステップ（分岐直後）と、以後 every ステップを超えた最初の収集の開始時（直前の更新まで反映した重み）に評価する。評価のステップ・時間は学習量に含めない。最終テストTは使わない。"
+  },
+  "ppo": {
+    "policy": "MlpPolicy",
+    "learning_rate": 0.0003,
+    "n_steps": 2048,
+    "batch_size": 64,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.0,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "policy_kwargs": {
+      "net_arch": {
+        "pi": [
+          64,
+          64
+        ],
+        "vf": [
+          64,
+          64
+        ]
+      },
+      "activation_fn": "tanh"
+    },
+    "note": "分岐ではPPOの設定は共通モデルから引き継ぐ。ここの値は確認用で、読み込んだモデルの実値と一致しなければ止める。"
+  }
+}
