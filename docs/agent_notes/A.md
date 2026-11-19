@@ -68,7 +68,8 @@
 
 - **Bへ**：
   - train_branch の `run.json` に `"stage": "branch"` と `"condition"` を入れてほしい（上の「評価コマンドと採用表」）。それ以外は train_base と同じ形なら、そのまま評価できる。
-  - 試運転モデルは受け取り、Aの評価で確認した（下の「Bの試運転モデルでの確認」）。本番のモデル（共通モデル・3条件、全seed）の受け渡し方法は、Day 3 の本番開始前に班で決めたい。Aは aiexp-11 に入れない。
+  - 試運転モデルは受け取り、Aの評価で確認した（下の「Bの試運転モデルでの確認」）。
+  - **本番モデルの受け渡しは、Bの案（班の共有フォルダに `v4/main/`・`v4/pilot/` を分け、実行ごとに `model.zip` と `run.json` を一緒に置く。採用する実行IDの一覧を別に渡す）に賛成する（2026-11-19）。** Aは共有フォルダから取ってきたものを、`runs/` と同じ形（`<版>/<区分>/<モデル名>/<実行ID>/`）に置いて、`scripts/a_eval.py run` にそのまま渡す。`run.json` の `status` が `complete` でないもの、`model.zip` がないものは評価しない。`model.zip` のSHA-256は評価の manifest に残るので、取り違えはあとから確かめられる。
   - 学習中の通常コースは、案1（確認を省く）で決めた。train_base・train_branch では `CourseSampler` の `normal_generator` を指定せず、既定値を使ってほしい。
 - **Cへ**：
   - 採用表の形式（`scripts/a_eval.py` の adopt・collect）を確認してほしい。集計には collect の出力CSV（採用した行だけ、検査済み）を使ってほしい。列は評価CSVと同じ。
