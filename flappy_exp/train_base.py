@@ -46,7 +46,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList, CheckpointCallback
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
-from flappy_exp.samplers import CourseSampler, SampledCourseEnv, generate_normal_course
+from flappy_exp.samplers import CourseSampler, SampledCourseEnv
 
 REPO = Path(__file__).resolve().parents[1]
 CATEGORIES = ("trial", "pilot", "main")
@@ -73,8 +73,13 @@ def load_config(path: os.PathLike) -> Dict[str, Any]:
 
 
 def normal_generator_from_name(name: str):
-    if name == "a_provisional":
-        return generate_normal_course
+    """None を返したときは CourseSampler の既定値（samplers.generate_normal_course）を使う。
+
+    班の合意（学習中の通常コースは確認なしの既定値）により、"default" を使う。
+    "a_provisional" は以前の config での呼び名で、既定値と同じ関数を指す。
+    """
+    if name in ("default", "a_provisional"):
+        return None
     if name == "c_verified":
         from flappy_exp.courses import sample_normal_course_heights
 
@@ -369,9 +374,9 @@ def main() -> int:
 
         def make_env(i: int):
             def _init():
+                kwargs = {} if gen is None else {"normal_generator": gen}
                 sampler = CourseSampler(
-                    condition="A", seed=seed, length=int(env_cfg["course_length"]),
-                    normal_generator=gen, stream=f"env{i}",
+                    condition="A", seed=seed, length=int(env_cfg["course_length"]), stream=f"env{i}", **kwargs
                 )
                 return SampledCourseEnv(
                     sampler, pipe_gap=int(env_cfg["pipe_gap"]), max_episode_steps=env_cfg.get("max_episode_steps")
