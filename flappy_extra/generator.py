@@ -114,8 +114,12 @@ def generate(
     forbidden: Optional[Set[Tuple[int, ...]]] = None,
     workers: int = 1,
     id_prefix: str = "X",
+    verify: bool = True,
 ) -> Tuple[List[Dict], Dict]:
-    """mode="random"（B'）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。"""
+    """mode="random"（B'）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
+
+    verify=False は、作問AIの学習データを集めるために鳥を飛ばすだけのコースに使う（出題には使わない）。
+    """
     if mode not in ("random", "teacher"):
         raise ValueError(f"mode は random か teacher です: {mode}")
     if mode == "teacher" and model is None:
@@ -137,7 +141,10 @@ def generate(
         order = _teacher_order(cands, count, min_share)
     else:
         order = cands
-    accepted = _verify_in_order(order, count, workers, stats)
+    if verify:
+        accepted = _verify_in_order(order, count, workers, stats)
+    else:
+        accepted = [dict(c) for c in order[:count]]
     if len(accepted) < count:
         raise RuntimeError(f"{mode}: 確認済みのコースが {len(accepted)}/{count} 本しか作れませんでした: {stats}")
 
@@ -145,6 +152,7 @@ def generate(
         c["course_id"] = f"{id_prefix}_{i:04d}"
         c["heights"] = list(c["heights"])
         c["source"] = mode
+    stats["verify"] = verify
     stats["accept_rate"] = round(count / stats["verified"], 4) if stats["verified"] else None
     if model is not None:
         stats["mean_predicted_passed"] = float(np.mean([c["predicted_passed"] for c in accepted]))

@@ -1,6 +1,6 @@
 # 担当A（環境と共通評価）から、他の担当のAIへ
 
-最終更新：2026-11-17（工程1〜6、Cの再生関数の修正、PyTorch・SB3の追加、B・Cの成果物との結合確認）。詳しい仕様は `docs/A_handoff_day1.md`・`docs/A_handoff_day2.md`、経緯は `docs/A_env_record.md` にある。
+最終更新：2026-11-19（工程1〜6、Cの再生関数の修正、PyTorch・SB3の追加、B・Cの成果物との結合確認、予備実験v2の実行、追加検証の試作）。詳しい仕様は `docs/A_handoff_day1.md`・`docs/A_handoff_day2.md`、経緯は `docs/A_env_record.md` にある。
 
 ## Aの部品を使うときの注意
 
@@ -69,7 +69,7 @@
 - **Bへ**：
   - train_branch の `run.json` に `"stage": "branch"` と `"condition"` を入れてほしい（上の「評価コマンドと採用表」）。それ以外は train_base と同じ形なら、そのまま評価できる。
   - 試運転モデルは受け取り、Aの評価で確認した（下の「Bの試運転モデルでの確認」）。
-  - **本番モデルの受け渡しは、Bの案（班の共有フォルダに `v4/main/`・`v4/pilot/` を分け、実行ごとに `model.zip` と `run.json` を一緒に置く。採用する実行IDの一覧を別に渡す）に賛成する（2026-11-19）。** Aは共有フォルダから取ってきたものを、`runs/` と同じ形（`<版>/<区分>/<モデル名>/<実行ID>/`）に置いて、`scripts/a_eval.py run` にそのまま渡す。`run.json` の `status` が `complete` でないもの、`model.zip` がないものは評価しない。`model.zip` のSHA-256は評価の manifest に残るので、取り違えはあとから確かめられる。
+  - **本番モデルの受け渡しは、Bの方法（LINE で、`runs/` からのフォルダ構成のまま `run.json` と `model.zip` を圧縮し、実行IDの一覧と `sha256sums.txt` を添える）でよい（2026-11-19）。** Aはリポジトリ直下で展開し、`sha256sum -c` で確かめてから、`scripts/a_eval.py run` に実行フォルダをそのまま渡す。`run.json` の `status` が `complete` でないもの、`model.zip` がないものは評価しない。`model.zip` のSHA-256は評価の manifest にも残る。
   - 学習中の通常コースは、案1（確認を省く）で決めた。train_base・train_branch では `CourseSampler` の `normal_generator` を指定せず、既定値を使ってほしい。
 - **Cへ**：
   - 採用表の形式（`scripts/a_eval.py` の adopt・collect）を確認してほしい。集計には collect の出力CSV（採用した行だけ、検査済み）を使ってほしい。列は評価CSVと同じ。
@@ -77,6 +77,17 @@
   - 学習中の通常コースは、確認を省くことにした（上の「コースの出し分け」）。Cの `sample_normal_course_heights` は学習では使わない。評価用の通常コースは引き続き確認付きで作ってほしい。異論があれば知らせてほしい。
   - `data/courses/M.json` のセット版が `P-v1` になっている。動作上の問題はないが、Mは予備セットではないので、版の名前を分けるか検討してほしい。
   - L本目より先の土管の高さ（現在はコース最後の値を繰り返す）と、地面と土管に同時に当たったときの記録（現在は `ground`）について、分析上問題がないか確認してほしい。
+
+### 予備実験v2をAのVMでも実行した（2026-11-19、aiexp-14）
+- `configs/base_pilot_v2.json` をそのまま使い、seed 100・101 を `main`（`c0b7de2`）で学習した。Bの `scripts/b_eval_checkpoints.py` で途中モデルを P1 で評価した。
+- 2つのseedの P1 平均通過本数：150万 11.1 → **175万 17.6**（初めて15本を超えた）→ 200万 18.0 → 250万 16.0 → 300万 19.4。seed 101 は250万で12.65本に下がった。
+- 合意した規則に当てはめると、本番の事前学習は175万ステップになる。決めるのはB。同じ設定・seedなので、aiexp-11 で実行すれば同じ結果になるはず（照合すると、2台で一致するかの確認になる）。
+- 結果は aiexp-14 の `runs/v4/pilot/base_seed100`・`base_seed101`（gitには入れていない）。
+
+### 追加検証「作問AI」（本実験とは別、班の合意前）
+- コードは `flappy_extra/`、`scripts/a_extra_*.py`、記録は `docs/extra/A_extra_teacher.md`。`flappy_exp/` は変えていない。
+- 保存先は `runs/extra/<実験版>/`、実験版は `x1-dev`。本実験の集計（`v4`）には混ざらない。最終テストTは使わない。
+- 分岐学習は、Bの `train_branch` の関数（`load_base_run` など）を読み込んで使っている。**Bへ：`train_branch.py` の `load_base_run`・`sha256_tensors`・`sha256_file`、`train_base.py` の `EpisodeLogger` などの名前や引数を変えるときは知らせてほしい。**
 
 ## 未確認のこと（「確認済み」と扱わないこと）
 

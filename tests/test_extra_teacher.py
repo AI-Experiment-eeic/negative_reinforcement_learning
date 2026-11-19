@@ -145,3 +145,55 @@ def test_generate_is_verified_new_and_deterministic(mode):
         assert c["verified_actions"] and c["source"] == mode
         r = run_course(c["heights"], lambda o, i, it=iter(c["verified_actions"]): next(it))
         assert r["completed"]  # 確認で得た操作列で、元の 100px 環境を完走できる
+
+
+# ------------------------------------------------------------ 条件D・B'の出題（fresh）
+def _two_samplers():
+    from flappy_extra.fresh import FreshCourseSampler, FreshQueue
+
+    def courses(tag):
+        made = []
+
+        def refill(n):
+            new = [{"course_id": f"{tag}{len(made) + i}", "heights": [130] * 20} for i in range(n)]
+            made.extend(new)
+            return new
+        return refill
+
+    qa, qb = FreshQueue(refill=courses("a"), refill_size=3), FreshQueue(refill=courses("b"), refill_size=5)
+    return (FreshCourseSampler(queue=qa, seed=7, stream="env0"), qa), (FreshCourseSampler(queue=qb, seed=7, stream="env0"), qb)
+
+
+def test_fresh_sampler_matches_between_conditions_except_fresh_courses():
+    """同じ seed の D と B' では、通常か新規かの決定と、通常コースの高さが完全に一致する。"""
+    (sa, qa), (sb, qb) = _two_samplers()
+    a = [sa.sample() for _ in range(40)]
+    b = [sb.sample() for _ in range(40)]
+    assert [x.source for x in a] == [x.source for x in b]
+    assert [x.heights for x in a if x.source == "normal"] == [x.heights for x in b if x.source == "normal"]
+    fresh = [x.course_id for x in a if x.source == "pool"]
+    assert 5 < len(fresh) < 35 and len(set(fresh)) == len(fresh)  # 新しいコースは 1 回ずつ
+    assert qa.on_demand_refills >= 2 and len(qa.used) == len(fresh)
+
+
+def test_fresh_sampler_normal_courses_equal_main_sampler():
+    """通常コースは本実験の CourseSampler（条件B）と同じ乱数列から作られる。"""
+    from flappy_exp.samplers import CourseSampler
+
+    (sa, _), _ = _two_samplers()
+    main = CourseSampler(condition="B", seed=7, pool=[{"course_id": "p", "heights": [130] * 20}], pool_name="p",
+                         stream="env0")
+    a = [sa.sample() for _ in range(30)]
+    m = [main.sample() for _ in range(30)]
+    assert [x.source for x in a] == [x.source for x in m]
+    assert [x.heights for x in a if x.source == "normal"] == [x.heights for x in m if x.source == "normal"]
+
+
+def test_fresh_queue_drain_and_empty_error():
+    from flappy_extra.fresh import FreshQueue
+
+    q = FreshQueue()
+    q.extend([{"course_id": "x", "heights": [130] * 20}] * 2)
+    assert q.drain() == 2 and len(q) == 0
+    with pytest.raises(RuntimeError):
+        q.pop()
