@@ -45,3 +45,26 @@
    - `runs/v4/main/base_seed<seed>/<実行ID>/` のフォルダ構成を保った `.tar.gz` ＋ `sha256sums.txt` を LINE で受け取り、`shasum -a 256 -c sha256sums.txt` で検証後に `scripts/build_main_datasets.py` でプール生成・選抜を実行する流れで問題ありません。モデル到着をお待ちしています。
 
 - **本番用候補コース事前生成完了（2026-11-19）**：`data/main/candidates_seed0.jsonl`〜`4.jsonl`（各2,000本・長さ20・編集3本・重複スキップ0、計10,000本）と `data/main/candidates_manifest.json` を生成・保存済み。共通モデル（`base_seed0`〜`4`）到着後、`--stage select_pools` で即座に B用・C用プール（各200本）を選抜可能。
+
+## 本番用 B/C プール生成完了・受け渡し案内（2026-11-19）
+
+共通モデル `base_seed0`〜`4`（175万ステップ）を受領・SHA-256検証のうえ、計画書 第4章の仕様（各 `seed=s` を指定して B=一様無作為200本・C=通過本数昇順200本・B/C重複許容）で全5 seed分のプールを生成しました。
+
+### 1. 格納場所とファイル名（Git管理済み・容量約1.6MB）
+`c/passability`（および `main` マージ後）の `data/main/pools/` に格納しています。`git pull` でそのまま取得できます。
+- **CourseSampler 互換 JSON（各200コース）**
+  - `data/main/pools/pool_B_seed0.json` 〜 `pool_B_seed4.json`
+  - `data/main/pools/pool_C_seed0.json` 〜 `pool_C_seed4.json`
+- **JSONL 形式・評価ログ・マニフェスト・ハッシュ**
+  - `data/main/pools/pool_B_seed0.jsonl` 〜 `pool_B_seed4.jsonl`
+  - `data/main/pools/pool_C_seed0.jsonl` 〜 `pool_C_seed4.jsonl`
+  - `data/main/pools/candidate_eval_seed0.jsonl` 〜 `candidate_eval_seed4.jsonl`
+  - `data/main/pools/pools_manifest.json`
+  - `data/main/pools/sha256sums.txt`（検証: `shasum -a 256 -c data/main/pools/sha256sums.txt`）
+
+### 2. 選抜結果サマリー（各seed 2,000候補から200本選抜）
+- `seed=0`: 全体完走率 7.8% / B平均通過 9.13本 / C平均通過 2.66本
+- `seed=1`: 全体完走率 5.8% / B平均通過 9.21本 / C平均通過 2.44本
+- `seed=2`: 全体完走率 13.4% / B平均通過 9.90本 / C平均通過 3.13本
+- `seed=3`: 全体完走率 6.0% / B平均通過 9.44本 / C平均通過 3.27本
+- `seed=4`: 全体完走率 1.9% / B平均通過 7.23本 / C平均通過 1.83本

@@ -191,17 +191,22 @@ def run_select_pools(
 
     for s in seeds:
         cand_path = out_dir / f"candidates_seed{s}.jsonl"
-        model_path = models_dir / f"base_seed{s}.zip"
         if not cand_path.exists():
             raise FileNotFoundError(f"候補ファイルが見つかりません: {cand_path}")
-        if not model_path.exists():
-            raise FileNotFoundError(f"共通モデルが見つかりません: {model_path}")
+        flat_path = models_dir / f"base_seed{s}.zip"
+        nested_matches = sorted((models_dir / f"base_seed{s}").glob("*/model.zip"))
+        if nested_matches:
+            model_path = nested_matches[-1]
+        elif flat_path.exists():
+            model_path = flat_path
+        else:
+            raise FileNotFoundError(f"共通モデルが見つかりません: {models_dir}/base_seed{s}/*/model.zip または {flat_path}")
 
         print(f"[seed={s}] 候補評価とプール選抜を開始 (model={model_path})...")
         records = load_courses_jsonl(cand_path)
         policy = sb3_ppo_loader(model_path)()
         evals = evaluate_candidates_with_policy(records, policy)
-        pool_b, pool_c, summary = select_bc_pools(records, evals, pool_size=pool_size)
+        pool_b, pool_c, summary = select_bc_pools(records, evals, pool_size=pool_size, seed=int(s))
 
         # 評価ログも保存
         eval_log_path = pools_dir / f"candidate_eval_seed{s}.jsonl"

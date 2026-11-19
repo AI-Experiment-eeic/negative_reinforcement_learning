@@ -1,0 +1,144 @@
+{
+  "pools": [
+    {
+      "candidate_count": 2000,
+      "candidate_completed_count": 156,
+      "candidate_completed_rate": 0.078,
+      "pool_size": 200,
+      "seed": 0,
+      "rng_purpose_b": "pool_B_uniform",
+      "rng_purpose_c": "pool_C_tiebreak",
+      "overlap_between_B_and_C": 19,
+      "pool_B": {
+        "selection_rule": "uniform_without_replacement",
+        "count": 200,
+        "completed_count": 13,
+        "mean_passed": 9.135,
+        "min_passed": 0,
+        "max_passed": 20
+      },
+      "pool_C": {
+        "selection_rule": "lowest_passed_with_random_tiebreak",
+        "count": 200,
+        "completed_count": 0,
+        "mean_passed": 2.66,
+        "min_passed": 0,
+        "max_passed": 4
+      },
+      "train_seed": 0,
+      "model_path": "runs/v4/main/base_seed0/20261119-050746_base-main-v1_s0/model.zip"
+    },
+    {
+      "candidate_count": 2000,
+      "candidate_completed_count": 116,
+      "candidate_completed_rate": 0.058,
+      "pool_size": 200,
+      "seed": 1,
+      "rng_purpose_b": "pool_B_uniform",
+      "rng_purpose_c": "pool_C_tiebreak",
+      "overlap_between_B_and_C": 19,
+      "pool_B": {
+        "selection_rule": "uniform_without_replacement",
+        "count": 200,
+        "completed_count": 14,
+        "mean_passed": 9.215,
+        "min_passed": 2,
+        "max_passed": 20
+      },
+      "pool_C": {
+        "selection_rule": "lowest_passed_with_random_tiebreak",
+        "count": 200,
+        "completed_count": 0,
+        "mean_passed": 2.44,
+        "min_passed": 1,
+        "max_passed": 3
+      },
+      "train_seed": 1,
+      "model_path": "runs/v4/main/base_seed1/20261119-050746_base-main-v1_s1/model.zip"
+    },
+    {
+      "candidate_count": 2000,
+      "candidate_completed_count": 268,
+      "candidate_completed_rate": 0.134,
+      "pool_size": 200,
+      "seed": 2,
+      "rng_purpose_b": "pool_B_uniform",
+      "rng_purpose_c": "pool_C_tiebreak",
+      "overlap_between_B_and_C": 17,
+      "pool_B": {
+        "selection_rule": "uniform_without_replacement",
+        "count": 200,
+        "completed_count": 15,
+        "mean_passed": 9.9,
+        "min_passed": 2,
+        "max_passed": 20
+      },
+      "pool_C": {
+        "selection_rule": "lowest_passed_with_random_tiebreak",
+        "count": 200,
+        "completed_count": 0,
+        "mean_passed": 3.135,
+        "min_passed": 2,
+        "max_passed": 4
+      },
+      "train_seed": 2,
+      "model_path": "runs/v4/main/base_seed2/20261119-050746_base-main-v1_s2/model.zip"
+    },
+    {
+      "candidate_count": 2000,
+      "candidate_completed_count": 121,
+      "candidate_completed_rate": 0.0605,
+      "pool_size": 200,
+      "seed": 3,
+      "rng_purpose_b": "pool_B_uniform",
+      "rng_purpose_c": "pool_C_tiebreak",
+      "overlap_between_B_and_C": 18,
+      "pool_B": {
+        "selection_rule": "uniform_without_replacement",
+        "count": 200,
+        "completed_count": 11,
+        "mean_passed": 9.44,
+        "min_passed": 3,
+        "max_passed": 20
+      },
+      "pool_C": {
+        "selection_rule": "lowest_passed_with_random_tiebreak",
+        "count": 200,
+        "completed_count": 0,
+        "mean_passed": 3.27,
+        "min_passed": 2,
+        "max_passed": 4
+      },
+      "train_seed": 3,
+      "model_path": "runs/v4/main/base_seed3/20261119-050746_base-main-v1_s3/model.zip"
+    },
+    {
+      "candidate_count": 2000,
+      "candidate_completed_count": 39,
+      "candidate_completed_rate": 0.0195,
+      "pool_size": 200,
+      "seed": 4,
+      "rng_purpose_b": "pool_B_uniform",
+      "rng_purpose_c": "pool_C_tiebreak",
+      "overlap_between_B_and_C": 18,
+      "pool_B": {
+        "selection_rule": "uniform_without_replacement",
+        "count": 200,
+        "completed_count": 3,
+        "mean_passed": 7.23,
+        "min_passed": 1,
+        "max_passed": 20
+      },
+      "pool_C": {
+        "selection_rule": "lowest_passed_with_random_tiebreak",
+        "count": 200,
+        "completed_count": 0,
+        "mean_passed": 1.835,
+        "min_passed": 1,
+        "max_passed": 2
+      },
+      "train_seed": 4,
+      "model_path": "runs/v4/main/base_seed4/20261119-050746_base-main-v1_s4/model.zip"
+    }
+  ]
+}
