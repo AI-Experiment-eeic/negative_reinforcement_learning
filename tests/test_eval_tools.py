@@ -95,6 +95,18 @@ def test_select_models_from_runs(tmp_path, tiny_model):
     assert len(models[0].meta["model_sha256"]) == 64 and models[0].meta["category"] == "pilot"
 
 
+def test_conditions_d_and_e_are_selected_after_abc(tmp_path, tiny_model):
+    """担当Aの提案の条件D・E（作問AI・毎回新しいランダム）も、A・B・C の後に並んで選ばれる。"""
+    make_run(tmp_path, tiny_model, seed=0)
+    for c in "EDCBA":
+        make_run(tmp_path, tiny_model, stage="branch", condition=c, seed=0)
+    models = select_models(find_run_dirs([tmp_path]))
+    assert [m.condition for m in models] == ["base", "A", "B", "C", "D", "E"]
+    make_run(tmp_path, tiny_model, stage="branch", condition="F", seed=1)
+    with pytest.raises(RunSelectionError):
+        select_models(find_run_dirs([tmp_path]))
+
+
 def test_duplicate_runs_must_be_resolved_by_hand(tmp_path, tiny_model):
     make_run(tmp_path, tiny_model, seed=0, run_id="r1")
     make_run(tmp_path, tiny_model, seed=0, run_id="r2")

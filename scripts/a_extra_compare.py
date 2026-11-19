@@ -1,7 +1,7 @@
-"""担当A：追加検証の条件D（作問AI）とB'（新規ランダム）を、seedごとに比べる（本実験とは別）。
+"""担当A：条件D（作問AI）とE（毎回新しいランダムな編集コース。旧称B'）を、seedごとに比べる。
 
-runs/extra/<実験版>/{D,Bp}_seed<seed>/<実行ID>/ の complete な実行の eval.csv を集め、
-分岐元の共通モデル（追加学習なし）も同じセットで評価して、seed ごとの表と「D − B'」を出す。
+runs/extra/<実験版>/<区分>/{D,E}_seed<seed>/<実行ID>/ の complete な実行の eval.csv を集め、
+分岐元の共通モデル（追加学習なし）も同じセットで評価して、seed ごとの表と「D − E」を出す。
 同じ（条件, seed）の complete な実行が複数あると止まる（結果を見て選ばないため）。
 
 使い方：
@@ -28,12 +28,13 @@ from flappy_exp.evaluate import CSV_COLUMNS, evaluate_policy_on_set, load_eval_s
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--experiment-version", default="x1-dev")
+    ap.add_argument("--category", default="*", help="区分（trial / pilot / main）。既定はすべて")
     ap.add_argument("--root", default=str(REPO / "runs" / "extra"))
     a = ap.parse_args()
     root = Path(a.root) / a.experiment_version
 
     runs = {}
-    for rj in sorted(root.glob("*_seed*/*/run.json")):
+    for rj in sorted(root.glob(f"{a.category}/*_seed*/*/run.json")):
         rec = json.loads(rj.read_text())
         if rec.get("status") != "complete":
             continue
@@ -79,19 +80,19 @@ def main() -> int:
             "completion_rate": round(float(np.mean([c for _, c in v])), 3)}
     for sname, by_seed in summary.items():
         print(f"\n== {sname}（平均通過本数 / 完走率）")
-        print(f"{'seed':>6} {'base':>14} {'Bp':>14} {'D':>14} {'D-Bp':>8}")
+        print(f"{'seed':>6} {'base':>14} {'E':>14} {'D':>14} {'D-E':>8}")
         diffs = []
         for seed, d in by_seed.items():
             cell = lambda c: f"{d[c]['mean_passed']:.2f}/{d[c]['completion_rate']:.2f}" if c in d else "-"  # noqa: E731
-            diff = d["D"]["mean_passed"] - d["Bp"]["mean_passed"] if "D" in d and "Bp" in d else None
+            diff = d["D"]["mean_passed"] - d["E"]["mean_passed"] if "D" in d and "E" in d else None
             if diff is not None:
                 diffs.append(diff)
-                d["D_minus_Bp_mean_passed"] = round(diff, 3)
-            print(f"{seed:>6} {cell('base'):>14} {cell('Bp'):>14} {cell('D'):>14} "
+                d["D_minus_E_mean_passed"] = round(diff, 3)
+            print(f"{seed:>6} {cell('base'):>14} {cell('E'):>14} {cell('D'):>14} "
                   f"{'' if diff is None else f'{diff:+.2f}':>8}")
         if diffs:
-            by_seed["mean_D_minus_Bp"] = round(float(np.mean(diffs)), 3)
-            print(f"  seed平均の D−B': {np.mean(diffs):+.2f}（seed数 {len(diffs)}）")
+            by_seed["mean_D_minus_E"] = round(float(np.mean(diffs)), 3)
+            print(f"  seed平均の D−E: {np.mean(diffs):+.2f}（seed数 {len(diffs)}）")
     cost = {f"{c}_seed{s}": {"teacher_and_generation_s": r["cost"]["teacher_and_generation_s"],
                              "train_s": r["cost"]["train_s"], "flight_steps_for_teacher": r["cost"]["flight_steps_for_teacher"],
                              "fresh": r["result"]["fresh"]} for (c, s), r in runs.items()}

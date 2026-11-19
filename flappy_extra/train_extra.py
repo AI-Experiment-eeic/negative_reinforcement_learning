@@ -1,4 +1,6 @@
-"""追加検証の追加学習：条件D（作問AI）と条件B'（新規ランダム）を、共通モデルから分岐して学習する。
+"""条件D（作問AI）と条件E（毎回新しいランダムな編集コース。旧称B'）を、共通モデルから分岐して学習する。
+
+条件D・Eを本実験に組み込むことは、担当Aの提案（班の合意待ち）。本番の設定は flappy_extra/configs/de_main_v1.json。
 
 本実験の train_branch（担当B）と同じ手順で分岐する。
 - 共通モデルの model.zip を PPO.load で読み込み（重みと最適化器の状態を引き継ぐ）、model.set_random_seed(学習seed)
@@ -9,17 +11,23 @@
 - 新しいコースは 1 本ずつ 1 回だけ使う
 - D：round_steps ごとに、その時点の鳥を新しいランダムなコースで飛ばし（collect 本、確認なし）、
   作問AIを学び直して、そのラウンドで出すコースを作る
-- B'：round_steps ごとに、同じ編集規則のランダムなコースを作る
+- E：round_steps ごとに、同じ編集規則のランダムなコースを作る
 - ラウンドの終わりに使われなかったコースは捨てる。足りなくなったら、その場で refill_size 本を補充する
 
 作問AIのための鳥の飛行・学習・生成・確認にかかった時間とステップ数は、鳥の学習量とは別に記録する。
 最終テストTは使わない。学習曲線と最終評価は P・M だけ。
 
 使い方：
+  # 本番（設定ファイルどおり。コミットしていない変更があると止まる）
+  .venv/bin/python -m flappy_extra.train_extra --config flappy_extra/configs/de_main_v1.json \\
+      --condition D --seed 0 --base-run runs/v4/main/base_seed0/<実行ID>
+  # 試作（設定ファイルなし、または値を上書きすると区分は trial）
   .venv/bin/python -m flappy_extra.train_extra --condition D --seed 100 \\
       --base-run runs/v4/pilot/base_seed100/<実行ID>
 
-出力：runs/extra/<実験版>/<条件>_seed<seed>/<実行ID>/
+出力：runs/extra/<実験版>/<区分>/<条件>_seed<seed>/<実行ID>/
+  （run.json は本実験の分岐学習と同じ形：stage="branch"・condition・category・base。
+    Aの scripts/a_eval.py run にそのまま渡せる）
   run.json, episodes.csv, progress.csv, curve.csv, eval.csv, teacher/round<r>.json（Dのみ）,
   fresh_courses.jsonl（出したコース）, model.zip
 """
@@ -40,6 +48,7 @@ from typing import Any, Dict, List
 import numpy as np
 import torch
 from stable_baselines3 import PPO
+from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
 from stable_baselines3.common.vec_env import DummyVecEnv
 
 from flappy_exp.evaluate import CSV_COLUMNS, evaluate_policy_on_set, load_eval_set
@@ -54,11 +63,40 @@ from flappy_extra.generator import generate, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
 
 REPO = Path(__file__).resolve().parents[1]
-CONDITIONS = ("D", "Bp")  # Bp = B'（新規ランダム）
+CONDITIONS = ("D", "E")  # E = 毎回新しいランダムな編集コース（旧称 B'）
+CATEGORIES = ("trial", "pilot", "main")
+# 設定ファイルのキー -> 引数名
+CONFIG_MAP = {
+    "experiment_version": ("experiment_version",), "category": ("category",), "base_category": ("base_category",),
+    "total_steps": ("total_steps",), "checkpoint_every": ("checkpoint_every",), "n_envs": ("n_envs",),
+    "torch_threads": ("torch_threads",), "pool_prob": ("pool_prob",), "curve_set": ("curve_set",),
+    "eval_sets": ("eval_sets",), "workers": ("workers",),
+    "course.length": ("length",), "course.num_edits": ("num_edits",),
+    "fresh.round_steps": ("round_steps",), "fresh.round_courses": ("round_courses",),
+    "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
+    "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
+}
+
+
+def _config_defaults(cfg):
+    out = {}
+    for key, (arg,) in CONFIG_MAP.items():
+        node = cfg
+        for part in key.split("."):
+            if not isinstance(node, dict) or part not in node:
+                node = None
+                break
+            node = node[part]
+        if node is not None:
+            out[arg] = node
+    return out
 
 
 def parse_args(argv=None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="追加検証：条件D・B'の追加学習（本実験とは別）")
+    p = argparse.ArgumentParser(description="条件D・Eの分岐学習")
+    p.add_argument("--config", help="設定ファイル（本番は flappy_extra/configs/de_main_v1.json）")
+    p.add_argument("--category", choices=CATEGORIES, default="trial")
+    p.add_argument("--checkpoint-every", type=int, default=0, help="途中モデルを保存する間隔（0 は保存しない）")
     p.add_argument("--condition", choices=CONDITIONS, required=True)
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--base-run", required=True)
@@ -81,7 +119,21 @@ def parse_args(argv=None) -> argparse.Namespace:
                    default=["data/courses/P2-test.json", "data/courses/M.json", "data/courses/P1.json"])
     p.add_argument("--experiment-version", default="x1-dev")
     p.add_argument("--out-root", default=str(REPO / "runs" / "extra"))
-    return p.parse_args(argv)
+    pre, _ = p.parse_known_args(argv)
+    cfg = None
+    if pre.config:
+        cfg = json.loads(_abs(pre.config).read_text())
+        p.set_defaults(**_config_defaults(cfg))
+    a = p.parse_args(argv)
+    a.cfg = cfg
+    a.overrides = {}
+    if cfg:
+        for k, v in _config_defaults(cfg).items():
+            if getattr(a, k) != v:
+                a.overrides[k] = {"config": v, "used": getattr(a, k)}
+        if a.overrides and a.category != "trial":
+            a.category = "trial"  # 設定ファイルの値を変えた実行は本番・予備として扱わない
+    return a
 
 
 def _abs(p: str) -> Path:
@@ -104,9 +156,20 @@ def eval_mean(policy, courses) -> Dict[str, float]:
 
 def main(argv=None) -> int:
     a = parse_args(argv)
-    if a.experiment_version.startswith("v4"):
-        raise ValueError("追加検証の実験版は、本実験（v4…）と分けてください（例 x1-dev）")
     seed, cond = a.seed, a.condition
+    if a.category == "main":
+        if not a.cfg:
+            raise ValueError("本番（main）は設定ファイル（--config）で実行してください")
+        if seed not in a.cfg.get("train_seeds", []) or cond not in a.cfg.get("conditions", []):
+            raise ValueError(f"seed {seed}・条件 {cond} は設定ファイルの対象外です")
+        if a.base_category != "main":
+            raise ValueError("本番（main）の分岐元は、本番の共通モデルだけです")
+        g = git_info()
+        if g["tracked_changes"]:
+            raise RuntimeError("本番（main）は、コミットされていない変更がある状態では実行しません: "
+                               + ", ".join(g["tracked_changes"]))
+    elif a.experiment_version.startswith("v4"):
+        raise ValueError("本番以外の実行の実験版は、本実験（v4…）と分けてください（例 x1-dev）")
     base = load_base_run(_abs(a.base_run), seed=seed, required_category=a.base_category)
     curve_set = _load_sets([a.curve_set])[0]
     eval_sets = _load_sets(a.eval_sets)
@@ -114,13 +177,15 @@ def main(argv=None) -> int:
     model_name = f"{cond}_seed{seed}"
     started = datetime.now(timezone.utc)
     run_id = f"{started:%Y%m%d-%H%M%S}_{cond}_s{seed}"
-    run_dir = Path(a.out_root) / a.experiment_version / model_name / run_id
+    run_dir = Path(a.out_root) / a.experiment_version / a.category / model_name / run_id
     (run_dir / "teacher").mkdir(parents=True, exist_ok=False)
     rec_path = run_dir / "run.json"
     record: Dict[str, Any] = {
-        "run_id": run_id, "model_name": model_name, "stage": "extra_branch", "condition": cond,
-        "experiment_version": a.experiment_version, "status": "running", "started_utc": utc_now(),
-        "host": socket.gethostname(), "command": " ".join([sys.executable, *sys.argv]), "args": vars(a),
+        "run_id": run_id, "model_name": model_name, "stage": "branch", "condition": cond,
+        "category": a.category, "experiment_version": a.experiment_version, "status": "running",
+        "started_utc": utc_now(), "host": socket.gethostname(), "command": " ".join([sys.executable, *sys.argv]),
+        "config": a.cfg or {"config_id": None}, "config_path": a.config, "overrides": a.overrides,
+        "args": {k: v for k, v in vars(a).items() if k != "cfg"},
         "git": git_info(), "versions": package_versions(), "base": base,
         "seeds": {"train": seed, "branch_reseed": seed,
                   "course_sampler": {"seed": seed, "streams": [f"env{i}" for i in range(a.n_envs)],
@@ -142,10 +207,10 @@ def main(argv=None) -> int:
 
     def make_batch(n: int, tag: str) -> List[Dict]:
         t0 = time.perf_counter()
-        if cond == "Bp":
+        if cond == "E":
             courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-random/{tag}"),
                                    length=a.length, num_edits=a.num_edits, forbidden=forbidden,
-                                   workers=a.workers, id_prefix=f"Bp{seed}-{tag}")
+                                   workers=a.workers, id_prefix=f"E{seed}-{tag}")
         else:
             courses, st = generate("teacher", count=n, rng=purpose_rng(seed, f"extra-gen-teacher/{tag}"),
                                    model=teacher["model"], length=a.length, num_edits=a.num_edits,
@@ -202,6 +267,11 @@ def main(argv=None) -> int:
         curve("start")
         t_learn = time.perf_counter()
         logger_cb = EpisodeLogger(a.n_envs, a.round_steps, t_learn)
+        cbs = [logger_cb]
+        if a.checkpoint_every:
+            cbs.append(CheckpointCallback(save_freq=max(a.checkpoint_every // a.n_envs, 1),
+                                          save_path=str(run_dir / "checkpoints"), name_prefix="model"))
+        callbacks = CallbackList(cbs)
         train_s = 0.0
         n_rounds = -(-a.total_steps // a.round_steps)
         for r in range(n_rounds):
@@ -232,7 +302,7 @@ def main(argv=None) -> int:
             remaining = target - branch_steps()
             if remaining > 0:
                 t0 = time.perf_counter()
-                model.learn(total_timesteps=remaining, callback=logger_cb, reset_num_timesteps=not learned["started"],
+                model.learn(total_timesteps=remaining, callback=callbacks, reset_num_timesteps=not learned["started"],
                             progress_bar=False)
                 learned["started"] = True
                 train_s += time.perf_counter() - t0

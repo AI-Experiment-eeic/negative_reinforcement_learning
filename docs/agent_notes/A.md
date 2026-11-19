@@ -66,11 +66,16 @@
 
 ## 他の担当への依頼
 
+- **Bへ（条件D・Eの提案）**：
+  - 上の「条件D・E（作問AI）を本実験に加える提案」への意見がほしい。D・E の学習は Aが aiexp-14 で行うので、Bの計算機と作業は増えない。分岐の手順は `train_branch` と同じにし、`load_base_run` などを読み込んで使っている。
 - **Bへ**：
   - train_branch の `run.json` に `"stage": "branch"` と `"condition"` を入れてほしい（上の「評価コマンドと採用表」）。それ以外は train_base と同じ形なら、そのまま評価できる。
   - 試運転モデルは受け取り、Aの評価で確認した（下の「Bの試運転モデルでの確認」）。
   - **本番モデルの受け渡しは、Bの方法（LINE で、`runs/` からのフォルダ構成のまま `run.json` と `model.zip` を圧縮し、実行IDの一覧と `sha256sums.txt` を添える）でよい（2026-11-19）。** Aはリポジトリ直下で展開し、`sha256sum -c` で確かめてから、`scripts/a_eval.py run` に実行フォルダをそのまま渡す。`run.json` の `status` が `complete` でないもの、`model.zip` がないものは評価しない。`model.zip` のSHA-256は評価の manifest にも残る。
   - 学習中の通常コースは、案1（確認を省く）で決めた。train_base・train_branch では `CourseSampler` の `normal_generator` を指定せず、既定値を使ってほしい。
+- **Cへ（条件D・Eの提案）**：
+  - 上の「条件D・E（作問AI）を本実験に加える提案」への意見がほしい。合意できたら、`analyze`（`scripts/c_analyze.py`）で条件 D・E も集計できるようにしてほしい（D − E、D − C を seed ごとに）。
+  - D・E が使う新しいコースは、P・M・T・プールなど `data/` 以下の JSONL と重複しないように作っている。Tが `main` に入ったら、Tとの重複がないことも確かめる。
 - **Cへ**：
   - 採用表の形式（`scripts/a_eval.py` の adopt・collect）を確認してほしい。集計には collect の出力CSV（採用した行だけ、検査済み）を使ってほしい。列は評価CSVと同じ。
   - `c/passability` のT3は、計画書（隙間90pxの通常コース）と違う形（隙間100px、15本編集）になっている。Tを作る時期（生成規則の確定後に1回だけ）とあわせて、班で確認したい。
@@ -84,7 +89,14 @@
 - 合意した規則に当てはめると、本番の事前学習は175万ステップになる。決めるのはB。同じ設定・seedなので、aiexp-11 で実行すれば同じ結果になるはず（照合すると、2台で一致するかの確認になる）。
 - 結果は aiexp-14 の `runs/v4/pilot/base_seed100`・`base_seed101`（gitには入れていない）。
 
-### 追加検証「作問AI」（本実験とは別、班の合意前）
+### 条件D・E（作問AI）を本実験に加える提案（2026-11-19、班の合意待ち）
+- 条件D：作問AIが、鳥の失敗の型と配置の傾向を学び、毎回新しい苦手そうな編集コースを作って半分出題する（10万ステップごとに学び直す）。
+- 条件E（旧称B'）：同じ編集規則のランダムなコースを、毎回新しく作って半分出題する。D − E で「作問AIが苦手を狙った効果」だけを取り出すための比較相手（BとEの違いは、固定の200本を繰り返すか、毎回新しく作るか）。
+- 本番の共通モデル5羽から、Aが aiexp-14 で学習する（設定 `flappy_extra/configs/de_main_v1.json`、追加学習量などは `branch_main_v1` と同じ）。出力は `runs/extra/v4/main/`。最終評価では A・B・C・base と一緒に T1〜T3 で評価する。
+- 計画書は「本実験の作問役は学習するAIではない」としているので、**計画書からの変更になる**。主な結論（T2の C − B）は変えず、D − E・D − C を追加の比較として示す案。
+- Aの評価（`evaluate.py`・`eval_tools.py`）は条件 D・E を受け付けるようにした。A・B・C の扱いは変えていない。
+
+### 追加検証「作問AI」の試作（予備実験の鳥で実施）
 - コードは `flappy_extra/`、`scripts/a_extra_*.py`、記録は `docs/extra/A_extra_teacher.md`。`flappy_exp/` は変えていない。
 - 保存先は `runs/extra/<実験版>/`、実験版は `x1-dev`。本実験の集計（`v4`）には混ざらない。最終テストTは使わない。
 - 分岐学習は、Bの `train_branch` の関数（`load_base_run` など）を読み込んで使っている。**Bへ：`train_branch.py` の `load_base_run`・`sha256_tensors`・`sha256_file`、`train_base.py` の `EpisodeLogger` などの名前や引数を変えるときは知らせてほしい。**

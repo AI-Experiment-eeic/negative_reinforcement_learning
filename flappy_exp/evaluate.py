@@ -37,7 +37,7 @@ CSV_COLUMNS = (
     "experiment_version",  # 実験版
     "eval_run_id",  # 評価実行 ID
     "model_id",  # モデル ID
-    "condition",  # 条件（A / B / C / base）
+    "condition",  # 条件（A / B / C / D / E / base）
     "train_seed",  # 学習 seed
     "eval_set_version",  # 評価セット版
     "set_name",  # セット名
@@ -53,7 +53,7 @@ CSV_COLUMNS = (
 )
 # 計画書 6「重複と未完了を防ぐ」の集計キー
 KEY_COLUMNS = ("experiment_version", "condition", "train_seed", "eval_set_version", "course_id")
-CONDITIONS = ("A", "B", "C", "base")
+CONDITIONS = ("A", "B", "C", "D", "E", "base")  # D・E は担当Aの提案（班の合意待ち）
 END_REASONS = ("success", "collision", "truncated")
 COLLISION_CAUSES = ("ground", "pipe_upper", "pipe_lower", "unknown")
 
