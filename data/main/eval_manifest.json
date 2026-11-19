@@ -13,7 +13,7 @@
       "duplicates_skipped": 0,
       "workers": 7,
       "rule_version": "v4.0-init",
-      "elapsed_sec": 83.69,
+      "elapsed_sec": 84.6,
       "jsonl_file": "data/main/T1.jsonl",
       "eval_json_file": "data/main/T1.json"
     },
@@ -29,23 +29,23 @@
       "duplicates_skipped": 0,
       "workers": 7,
       "rule_version": "v4.0-init",
-      "elapsed_sec": 64.65,
+      "elapsed_sec": 66.87,
       "jsonl_file": "data/main/T2.jsonl",
       "eval_json_file": "data/main/T2.json"
     },
     {
       "set_name": "T3",
       "count": 100,
-      "mode": "edited",
+      "mode": "normal",
       "length": 50,
-      "num_edits": 15,
+      "num_edits": 0,
       "rng_purpose": "final_eval_T3",
       "rng_seed": 50303,
       "slots_evaluated": 100,
       "duplicates_skipped": 0,
       "workers": 7,
       "rule_version": "v4.0-init",
-      "elapsed_sec": 63.44,
+      "elapsed_sec": 68.01,
       "jsonl_file": "data/main/T3.jsonl",
       "eval_json_file": "data/main/T3.json"
     }
