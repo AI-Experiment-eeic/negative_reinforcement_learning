@@ -99,3 +99,54 @@ def test_run_analysis_end_to_end(tmp_path: Path) -> None:
     md = (out_dir / "summary.md").read_text(encoding="utf-8")
     assert "条件別サマリー" in md
     assert "C - base" in md
+
+
+def test_run_analysis_with_conditions_de(tmp_path: Path) -> None:
+    csv_path = tmp_path / "collected_de.csv"
+    scores = {
+        ("base", 0): 8, ("base", 1): 10,
+        ("A", 0): 11, ("A", 1): 12,
+        ("B", 0): 14, ("B", 1): 15,
+        ("C", 0): 17, ("C", 1): 18,
+        ("D", 0): 19, ("D", 1): 20,
+        ("E", 0): 15, ("E", 1): 16,
+    }
+    rows = []
+    for (cond, seed), passed in scores.items():
+        rows.append(
+            _make_row(
+                condition=cond,
+                seed=seed,
+                set_name="T2",
+                course_id="t2_000",
+                passed=passed,
+                length=20,
+                cause="pipe_upper",
+                collision_pipe_id=str(passed),
+            )
+        )
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
+        w.writeheader()
+        for r in rows:
+            w.writerow(r)
+
+    out_dir = tmp_path / "report_de"
+    manifest = run_analysis(csv_path, out_dir)
+    assert manifest["condition_summary_rows"] == 6
+    assert manifest["pairwise_rows"] == 13
+
+    with open(out_dir / "condition_summary.csv", encoding="utf-8") as f:
+        conds = [r["condition"] for r in csv.DictReader(f)]
+    assert conds == ["base", "A", "B", "C", "D", "E"]
+
+    with open(out_dir / "pairwise_comparisons.csv", encoding="utf-8") as f:
+        pairs = {(r["target_condition"], r["reference_condition"]): r for r in csv.DictReader(f)}
+    assert ("D", "E") in pairs
+    assert ("D", "C") in pairs
+    assert pytest.approx(float(pairs[("D", "E")]["diff_mean_passed_mean"])) == 4.0
+    assert pytest.approx(float(pairs[("D", "C")]["diff_mean_passed_mean"])) == 2.0
+
+    md = (out_dir / "summary.md").read_text(encoding="utf-8")
+    assert "D - E" in md
+    assert "D - C" in md
