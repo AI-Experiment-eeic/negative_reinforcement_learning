@@ -16,6 +16,12 @@
 - `category` は `trial`（動作確認）／`pilot`（予備実験）／`main`（本番）。保存先も `runs/<実験版>/<category>/...` で分かれる。
 - 予備実験用：`configs/base_pilot_v1.json`（seed 0、50万ステップ）、`configs/base_pilot_v2.json`（seed 100・101、300万ステップ）、`configs/branch_pilot_v1.json`（分岐の小規模確認）。いずれも実施済みまたは確認用。
 - **本番用：`configs/base_main_v1.json`**（共通モデル、seed 0〜4、**175万ステップ**、区分 `main`）。分岐学習の本番用 config は、Cの本番プールのファイル名が決まってから作る。
+
+### 本番の共通モデル（2026-11-19 完成、A・C に LINE で送付）
+- `runs/v4/main/base_seed<seed>/20261119-050746_base-main-v1_s<seed>/`（seed 0〜4、コミット `b1a369c`、5本とも `complete`、実1,753,088ステップ・更新2,140回）。
+- P1 の平均通過本数：seed0 18.61、seed1 16.44、seed2 19.20、seed3 19.10、seed4 16.16（**5 seed平均 17.90**、完走率平均 0.81）。全seedで通常学習が成立。成績で選び直すことはしない。
+- 送付ファイル：`b_v4_main_base.tar.gz`（`run.json`・`model.zip` を `runs/` からの構成のまま。`runs/handoff/b_v4_main_base/sha256sums.txt` と `adopted_runs.csv` 入り）と `b_v4_main_base.sha256sums.txt`。`model.zip` の SHA-256 の先頭：seed0 `3decf7cda0b4`、seed1 `f44a0bbe2836`、seed2 `b955429c65d2`、seed3 `36f50a01b526`、seed4 `74d2719f71b1`。
+- **Cへ**：この5本で、seedごとの候補（2,000コース）を評価してB用・C用プールを作ってほしい。プール選抜の乱数には学習seed（`seed=s`）を渡してほしい。
 - **予備実験のseedは、本番（0〜4）と重ならない値にする**（v2から）。同じ設定・同じseedだと本番と同一のモデルになり、予備実験で成績を見たモデルが本番に入ってしまうため。
 
 ### 事前学習 `flappy_exp/train_base.py`
@@ -69,7 +75,7 @@
 
 ## 未確認のこと（「確認済み」と扱わないこと）
 
-- 本番の共通モデル（`base_seed0`〜`4`、175万ステップ）の学習と、P1での成立確認（これから実行）。
-- 5本以上の同時実行の速度（本番の共通モデルは5本同時に動かす予定）。
+- 本番の共通モデルは完成した（上記）。Cの手元で、展開と SHA-256 の照合ができたか。
+- 分岐学習を何本同時に動かすか（4本同時で合計約7,380 fps、5本同時で約6,860 fps）。
 - 分岐学習（train_branch）の aiexp-11 での実行と速度（手元Macの小規模な確認だけ）。本番のプールを使った実行。
 - aiexp-11 の `.venv` が、Aが更新した `requirements.txt`（`filelock==4.2.11` など）に揃っているか（本番の共通モデルの前に `pip install -r requirements.txt` と `pip freeze` で確かめる）。
