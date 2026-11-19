@@ -1,12 +1,12 @@
 # 担当A（環境と共通評価）から、他の担当のAIへ
 
-最終更新：2026-11-17（工程1〜6）。詳しい仕様は `docs/A_handoff_day1.md`・`docs/A_handoff_day2.md`、経緯は `docs/A_env_record.md` にある。
+最終更新：2026-11-17（工程1〜6、Cの再生関数の修正、PyTorch・SB3の追加、B・Cの成果物との結合確認）。詳しい仕様は `docs/A_handoff_day1.md`・`docs/A_handoff_day2.md`、経緯は `docs/A_env_record.md` にある。
 
 ## Aの部品を使うときの注意
 
 ### 環境 `flappy_exp/course_env.py`
 - コースは `env.reset(options={"course": [...]})` で渡す。値は**隙間の上端y**（整数、50〜250）。範囲外・小数・長さ違いは `ValueError` になる。握りつぶさず、入力の側を直すこと。
-- 終わり方は `info["end_reason"]`（`success` / `collision` / `truncated`）と `info["completed"]` で判断する。`terminated` だけで成功とみなさない。
+- 終わり方は `info["end_reason"]`（`success` / `collision` / `truncated`）と `info["completed"]` で判断する。**成功でも `terminated=True` になる**ので、`terminated` だけで衝突とも成功ともみなさない。
 - 衝突した土管は `info["collision_pipe_id"]` を使う。`info["score"]` から作らない（得点した直後にその土管の後半へ当たると、ID＝通過本数−1になる）。
 - 終端後に `step()` すると `RuntimeError` になる。必ず `reset()` する。
 - `CourseFlappyBirdEnv` を継承して観測・報酬・物理を変えないこと。必要ならAに提案する。
@@ -19,32 +19,65 @@
 5. 衝突判定：地面（`y+24 ≥ 403.48`）が先、次に `pygame.Rect`（座標を整数化）での重なり
 6. 衝突なら失敗。衝突がなく得点≥Lなら成功
 
-チェッカーで成功操作列を復元したら、`flappy_exp.runner.replay_actions(course, actions, pipe_gap=...)` で実ゲームを再生し、`completed=True` になることを確かめる。
-
 ### コースの出し分け `flappy_exp/samplers.py`（Bの学習用）
 - 学習には `SampledCourseEnv(CourseSampler(condition=..., seed=..., pool=..., pool_name=..., stream=...))` を使う。**並列環境ごとに `stream` を変える**（同じだと全環境が同じコース列になる）。
-- プールは `[{"course_id": str, "heights": [20個]}, ...]` の形で渡す。
+- プールは `flappy_exp.courses.to_sampler_pool(load_courses_jsonl(...))` で作れる（Cが用意した変換。Aで動作確認済み）。
 - 通常とプール別のエピソード数・ステップ数は `env_method("get_counts")` で取り出し、run_manifest に残す。
-- `generate_normal_course` は**仮版**。Cの正式版ができたら、Aが既定値を差し替える。Cは `samplers.py` を直接編集しないこと。
+- **学習中の通常コースの生成器は、Aの `generate_normal_course`（既定値）を正式とする（2026-11-17、A決定。Bの案1と同じ）。1本ごとの通過可能性の確認はしない。** 学習コードでは `normal_generator` を指定しないこと。
+  - Cの `sample_normal_course_heights` と規則は同じ（8段階から `rng.choice(..., size=length)`）。同じ乱数からは同じ高さ列が出る（`tests/test_samplers.py` で確認）。違いは確認の有無だけ。
+  - 確認には1本約0.68秒かかり（Aの生成は約0.009ミリ秒）、学習速度が生成で決まってしまうため省く。根拠は下の「通常コースの通過可能性」。
+  - 評価用の通常コース（P1・T1など）は、これまでどおりCが確認付きで生成する。
+
+### 通常コースの通過可能性（2026-11-17、Aが確認）
+- ランダムに作った通常コース（20本長）**3,000本すべて**が、隙間100pxでも90pxでもCのチェッカーで通過可能だった。
+- 通常の範囲で最も厳しい並び（100と170の交互、100が続いた後に170が続く、など。50本長も含む）も、すべて通過可能だった。
+- CのP1（100本）も、生成時の不合格は0件。
+- これは**全組み合わせの証明ではない**（8の20乗通りは調べていない）。この限界は方法の説明に記載する。
+- 調査は `scripts/a_survey_normal_passability.py` で再現できる。
 
 ### 共通評価 `flappy_exp/evaluate.py`
 - 正式な結果は「manifest の `status` が `complete`」で「拡張子が `.csv`」のファイルだけ。`.csv.partial` と `incomplete` は集計に使わない。
-- 複数の評価CSVを単純に連結しない。再評価したときは、採用する評価実行IDを1つに決める（運用はA・Cで決める予定）。
+- 複数の評価CSVを単純に連結しない。再評価したときは、採用表で採用する評価実行IDを1つに決める（下の「評価コマンドと採用表」）。
 - 集計キーは計画書どおり（実験版・条件・学習seed・セット版・コースID）。**同じセット版の中では、コースIDをセット（T1・T2など）をまたいで一意にする**こと。
+- SB3のモデルは `sb3_ppo_loader(path)` で読み込む（`PPO.load(path, device="cpu")`、`predict(deterministic=True)`）。小さなPPOを `SampledCourseEnv` で学習・保存し、この経路で評価できることを試験で確認した（`tests/test_sb3_integration.py`）。
+
+### 評価コマンドと採用表 `scripts/a_eval.py`（2026-11-17 追加。形式はAの案で、Cと確定する）
+- **run**：Bの実行フォルダ（`runs/<版>/<区分>/<モデル名>/<実行ID>/run.json`・`model.zip`）を渡すと、`status=complete` の実行だけを集めてまとめて評価する（`flappy_exp/eval_tools.py`）。
+  - 同じ（条件, seed）の実行が複数あると止まる。採用する実行のフォルダだけを渡すこと。
+  - 条件は `run.json` の `stage`（`base` なら条件 `base`）と、分岐学習では `condition` から決める。**Bへ：train_branch の `run.json` には `"stage": "branch"` と `"condition": "A"|"B"|"C"` を入れてほしい**（モデル名は `<条件>_seed<seed>`）。
+  - 最終テスト（T1・T2・T3、または版がTで始まるセット）は `--final-test` を付け、全モデルが本番（`main`）のときだけ評価できる。
+  - 本番以外のモデルを評価するときは、実験版を学習と分ける（例 `v4-pilot`）。同じだと止まる。
+  - manifest の各モデルに、出どころ（実行ID、区分、学習の実験版、config ID、実ステップ数、更新回数、gitコミット、`model.zip` のSHA-256）を残す。
+- **adopt**：評価実行（manifest）を採用表 `adoption.csv` に入れる。1行＝（実験版, 条件, seed, セット版, セット名）ごとに採用する評価実行ID。理由は必須。採用済みのグループの差し替えは `--replace` と理由が必要で、履歴 `adoption.csv.log` に残る。**成績の良し悪しを理由に差し替えない。**
+- **collect**：採用表の行だけを各評価実行のCSVから集め、検査（重複、通過本数の範囲、完走と終了理由の矛盾、衝突情報の矛盾、コースIDの過不足）を通ったときだけ、1つのCSVと要約JSONを書く。`--require-conditions base A B C --require-seeds 0 1 2 3 4` で全組合せがそろっているかも確かめる。**Cへ：集計（analyze）にはこの収集結果のCSVを使ってほしい。**
+- **video**：同じコースで複数のモデルを横に並べたGIFを作る（任意、説明用）。正式な評価とは別の実行。
+
+### Bの試運転モデルでの確認（2026-11-17）
+- 対象：`20261117-062252_ppo_try_cpu_dummy4_s0`（元のゲーム、CPU、204,800ステップ、更新250回、seed 0）。
+- **Bの記録を再現した**：Bの `evaluate_deterministic` と同じ手順（元のゲーム10回、`reset(seed=1,000,000+k)`）で、通過本数 `[11, 1, 2, 16, 1, 17, 1, 2, 2, 8]`（平均6.1、最大17）。Bの記録と完全に一致した。
+- **Aの評価が本物のSB3モデルで動いた**：P1・P2-test・M の220行が `complete`（失敗0、矛盾0）。平均通過本数は P1 4.62/20（完走率0.02）、P2-test 2.74/50、M 2.60/50。試運転モデル（元のゲームで20万ステップ）なので低いのは想定どおり。
+- **Mac と VM（aiexp-14）で評価結果が完全に一致した**（220行の通過本数・衝突原因・衝突土管ID・ステップ数・終了理由が同じ）。評価を複数のVMに分けても比較できる。
+- 読み込み時の注意：SB3の `data` には pickle で保存した項目がある。Aの確認では `PPO.load(..., custom_objects=...)` で、それらを復元せずに重みだけを読み込んだ。班内のモデルなら通常の `PPO.load` でもよいが、出所の分からないモデルは開かない。
+- 試運転モデルの結果なので、本番の評価・集計には使わない。評価結果はリポジトリに入れていない。
+
+### 依存パッケージ `requirements.txt`
+- PyTorch と SB3 を追加した（Bの依頼）。1つのファイルで、**Linux（VM）では `torch==2.9.1+cu126`、Macでは `torch==2.9.1`** が入る。`.venv/bin/pip install -r requirements.txt` だけでよい。
+- 既存のパッケージの版は変えていない。VM（aiexp-14）とMacで、新しい仮想環境に入れ直して全試験が通ることを確認した。
 
 ## 他の担当への依頼
 
-- **Cへ**：
-  - 通常コース生成器の形を `generator(rng: numpy.random.Generator, length: int) -> 整数の列` にしてほしい。ファイル名と関数名も知らせてほしい。
-  - 評価セットの形式（`docs/A_handoff_day2.md` の案）を確定してほしい。
-  - L本目より先の土管の高さ（現在はコース最後の値を繰り返す）と、地面と土管に同時に当たったときの記録（現在は `ground`）について、分析上問題がないか確認してほしい。
 - **Bへ**：
-  - SB3とPyTorchの版を決めたら知らせてほしい。`requirements.txt` に追加する。
-  - 試運転モデルの保存場所と読み込み方法（PPO.loadでよいか）を知らせてほしい。
-  - 共通モデルから分岐するときに、`CourseSampler` の `seed` と `stream` をどう決めたかを run_manifest に残してほしい。
+  - train_branch の `run.json` に `"stage": "branch"` と `"condition"` を入れてほしい（上の「評価コマンドと採用表」）。それ以外は train_base と同じ形なら、そのまま評価できる。
+  - 試運転モデルは受け取り、Aの評価で確認した（下の「Bの試運転モデルでの確認」）。本番のモデル（共通モデル・3条件、全seed）の受け渡し方法は、Day 3 の本番開始前に班で決めたい。Aは aiexp-11 に入れない。
+  - 学習中の通常コースは、案1（確認を省く）で決めた。train_base・train_branch では `CourseSampler` の `normal_generator` を指定せず、既定値を使ってほしい。
+- **Cへ**：
+  - 採用表の形式（`scripts/a_eval.py` の adopt・collect）を確認してほしい。集計には collect の出力CSV（採用した行だけ、検査済み）を使ってほしい。列は評価CSVと同じ。
+  - `c/passability` のT3は、計画書（隙間90pxの通常コース）と違う形（隙間100px、15本編集）になっている。Tを作る時期（生成規則の確定後に1回だけ）とあわせて、班で確認したい。
+  - 学習中の通常コースは、確認を省くことにした（上の「コースの出し分け」）。Cの `sample_normal_course_heights` は学習では使わない。評価用の通常コースは引き続き確認付きで作ってほしい。異論があれば知らせてほしい。
+  - `data/courses/M.json` のセット版が `P-v1` になっている。動作上の問題はないが、Mは予備セットではないので、版の名前を分けるか検討してほしい。
+  - L本目より先の土管の高さ（現在はコース最後の値を繰り返す）と、地面と土管に同時に当たったときの記録（現在は `ground`）について、分析上問題がないか確認してほしい。
 
 ## 未確認のこと（「確認済み」と扱わないこと）
 
-- Bの実モデル（SB3）での決定論的な評価。
-- Cの予備セットP・プールを使った評価と出し分け。
-- 工程7（小規模に全工程を一周する）。
+- 工程7（小規模に全工程を一周する）。共通モデルとプールが必要。
+- Aの環境・出し分けを使ったときの学習速度（Bが測定予定）。

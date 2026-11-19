@@ -17,7 +17,7 @@ counts = env.get_counts()                  # VecEnv では env_method("get_count
 - **追跡**：`info` に `course_id`、`course_source`（`"normal"` か `"pool"`）、`pool_name` が入る。**観測には入れていない。**
 - **数える**：`get_counts()` は `{"normal": {"episodes", "steps", "completed"}, "pool": {...}}` を返す。
 - **乱数**：用途名で分けている。混合の選択は `train_mix`、通常コースの生成は `train_normal_course`。並列環境ごとに `stream` を変えること（同じだと全環境が同じコース列になる）。`reset(seed=s)` を呼ぶと、そのseedを混ぜた列で最初からやり直す。
-- **通常コース生成器は暫定版**：`generate_normal_course` は計画書の初期案どおり、100〜170の8段階から独立に選ぶ。**正式版はCの `courses`**。`normal_generator=` 引数で差し替えられる。
+- **学習中の通常コース生成器**（2026-11-17 決定）：`generate_normal_course`（100〜170の8段階から独立に選ぶ）を正式とし、1本ごとの通過可能性の確認は省く。Cの確認付き生成器 `sample_normal_course_heights` と規則は同じで、確認には1本約0.68秒かかるため。ランダムな3,000本がすべて通過可能だったことを根拠にした（`scripts/a_survey_normal_passability.py`）。評価用の通常コース（P1・T1など）は、Cが確認付きで生成する。
 
 ### 確認したこと（`tests/test_samplers.py`）
 
@@ -105,7 +105,7 @@ Bの試運転モデルとCの予備セットPは、まだないので代わり�
 
 ## 3. 未確認・次に必要なもの
 
-- **Bの試運転モデル（SB3のPPO）での評価は未確認。** `stable-baselines3` と `torch` はまだ `requirements.txt` に入っていない。Bが版を決めたら追加して確かめる。
+- **Bの試運転モデル（SB3のPPO）での評価は確認済み（2026-11-17）。** Bの確認結果を再現し、P1・P2-test・M の評価が `complete` になり、Mac と VM で結果が一致した（`docs/agent_notes/A.md`）。`stable-baselines3==2.9.2` と `torch==2.9.1`（VMは `+cu126`）は `requirements.txt` に追加済み。
 - **Cの予備セットPと通常コース生成器を受け取っていない。** 届いたら、評価セットの形式とプールの形式をCと確定する。
-- 再評価したときに採用する評価実行IDを決める「採用表」の運用は、Cと決める（計画書6、手順書10）。
+- 再評価したときに採用する評価実行IDを決める「採用表」は、Aの案として `scripts/a_eval.py`（adopt・collect）と `flappy_exp/adoption.py` に実装した（2026-11-17）。形式はCと確定する。使い方は `docs/agent_notes/A.md` の「評価コマンドと採用表」。
 - 工程7（小規模に全工程を一周する）は、BのモデルとCのプールがそろってから行う。

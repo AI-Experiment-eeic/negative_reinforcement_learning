@@ -131,6 +131,29 @@
 - 工程6（2026-11-17 完了、実モデル未確認）：`flappy_exp/evaluate.py` で共通評価とCSVの検査を実装した。試験は `tests/test_evaluate.py`。Bの試運転モデルとCの予備セットPの代わりに、簡易方策と試験用セットで確認した。全69件がMac・VMとも通過。受け渡し資料は `docs/A_handoff_day2.md`。
 - 集計キーは計画書どおり（実験版・条件・seed・セット版・コースID）にした。セット名が入らないため、同じセット版の中ではコースIDをセットをまたいで一意にする必要がある。この点をCと共有する。
 - 次は工程7：小規模に全工程を一周する（BのモデルとCのプールが必要）。
+
+## B・Cの成果物との結合確認と、PyTorch・SB3の追加（2026-11-17）
+
+- `main`（PR #6・#7 まで）で全79件が通過した。
+- Cのセット（`data/courses/P1.json`・`P2-test.json`・`M.json`）は、Aの `load_eval_set` でそのまま読めた。JSONLとJSONの高さ列・IDは一致した。`to_sampler_pool` で作ったP2-trainのプールと、Cの `sample_normal_course_heights` をつないだ `SampledCourseEnv` も動いた。
+  - 簡易方策（鳥モデルではない）で3セット・220行を評価し、`status=complete`、問題は0件だった。
+- **通常コースの通過可能性**：ランダムな通常コース（20本長）3,000本が、隙間100pxでも90pxでもすべて通過可能だった（Mac、10並列、約8分）。上下限の交互など、最も厳しい並び（50本長を含む）もすべて通過可能だった。
+  - Cの検証付き生成器は1本約0.68秒、Aの生成は約0.009ミリ秒。学習中は検証を省く案（Bの案1）を、班の判断材料として示した。
+- **PyTorch・SB3の追加**（Bの依頼）：`requirements.txt` に `stable_baselines3==2.9.2` と `torch==2.9.1`（Linuxは `+cu126`、Macは PyPI版）を、環境マーカーで書き分けて追加した。依存の版は aiexp-14 で `pip freeze` した値。
+  - aiexp-14 とMacで、新しい仮想環境にこのファイルだけで導入し、`torch`・SB3が入ること、既存の版が変わらないこと、全試験が通ることを確認した。
+- **学習中の通常コース生成器の決定**（2026-11-17、A決定。Bの案1と同じ）：`samplers.generate_normal_course` を正式とし、1本ごとの通過可能性の確認は省く。
+  - 根拠：上の3,000本の調査と、最も厳しい並びの確認。調査は `scripts/a_survey_normal_passability.py` に残した。
+  - Cの `sample_normal_course_heights` と同じ乱数から同じ高さ列が出ることを、試験 `test_official_normal_generator_matches_c_verified_generator` で固定した。
+  - 全組み合わせの証明ではない。この限界は方法の説明に書く。
+- **Bの試運転モデルでの確認**：`20261117-062252_ppo_try_cpu_dummy4_s0`（SB3 2.9.2、元のゲームで204,800ステップ）を、pickle の項目を復元しない方法（`custom_objects`）で読み込んだ。
+  - Bの確認手順を再現し、通過本数 `[11, 1, 2, 16, 1, 17, 1, 2, 2, 8]`（平均6.1）がBの記録と一致した。
+  - Aの評価で P1・P2-test・M の220行が `complete` になった。平均通過本数は P1 4.62、P2-test 2.74、M 2.60。
+  - Mac と aiexp-14 で、220行の結果が完全に一致した。
+  - 結果は試運転のものなので、リポジトリに入れていない。
+- **評価コマンド・採用表・比較動画（2026-11-17）**：`scripts/a_eval.py`（run・adopt・collect・video）、`flappy_exp/eval_tools.py`・`adoption.py`・`video.py` を追加した。`ModelEntry` に `meta`（出どころ）を追加し、manifest に残すようにした。
+  - Bの train_base を手元で小さく2回実行した実フォルダで確かめた。同じseedの重複・学習と同じ実験版・試運転モデルでのT評価が止まり、正しい指定ではP1・Mの120行が `complete` になった。採用と収集も通った。
+  - `tests/test_eval_tools.py`（11件）を追加した。全93件が Mac・aiexp-14 とも通過。
+- `tests/test_sb3_integration.py` を追加した：小さなPPOを `SampledCourseEnv` で学習・保存し、`sb3_ppo_loader` で読み込んで評価が `complete` になり、2回の評価結果が一致することを確認した（全80件、Mac・VMとも通過）。
 - 地面と土管に同じステップで当たった場合、ゲーム本体の判定順に合わせて `ground` と記録している。段差別の分析で問題になるかをCと確認する。
 - `requirements.txt` に試験用の pytest を追加した（VMとMacで同じ版）。
 - VMの同期方法を決める（GitHubのdeploy keyなどで `git pull` するか、rsyncを続けるか）。
