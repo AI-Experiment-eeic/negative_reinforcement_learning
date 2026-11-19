@@ -30,3 +30,16 @@
 - 工程1〜3（通過可能性チェッカー、コース生成、`P1`/`P2-train`/`P2-test`/`M`）：完了
 - 工程6（`T1`/`T2`/`T3` 確定生成、候補2,000本×seed並列生成・B/Cプール選抜パイプライン `flappy_exp/pools.py`）：実装・テスト完了（プール選抜は `base_seed0`〜`base_seed4` 到着待ち）
 - 工程7（評価結果の集計・分析モジュール `flappy_exp/analyze.py` + `scripts/c_analyze.py`）：実装・テスト完了（`a_eval.py collect` 出力CSV対応、`seed_metrics.csv` / `condition_summary.csv` / `pairwise_comparisons.csv` / `collision_breakdown.csv` / `summary.md` を出力）
+
+## 担当Bへの返答・修正報告（2026-11-19）
+
+`docs/agent_notes/B.md` でご指摘いただいた2点について、`c/passability` で修正・テスト完了しました。ご確認ありがとうございます！
+
+1. **B用・C用プールの選抜ルールを計画書 第4章の仕様どおりに修正（`flappy_exp/pools.py`）**
+   - **B用プール**：全候補（2,000本）から専用の乱数（`rng_purpose="pool_B_uniform"`, `seed`）で重複なしに200コースを一様に抽出。
+   - **C用プール**：共通モデルによる評価結果の通過本数（`passed`）が少ない順に200コースを選抜（同点は専用乱数 `rng_purpose="pool_C_tiebreak"` で無作為順位づけ）。
+   - **B用・C用集合間の重複**：計画書どおり許容。
+2. **`evaluate_candidates_with_policy` の `dict` 戻り値対応（`flappy_exp/pools.py`）**
+   - `run_course` の辞書戻り値（`res["passed"]`, `res["completed"]`, `res["steps"]` 等）を正しく読むように修正し、実際の `run_course` を使った単体テスト（`tests/test_pools.py`）で動作確認済み。
+3. **共通モデル（`base_seed0`〜`4`）の受け渡し方法への合意**
+   - `runs/v4/main/base_seed<seed>/<実行ID>/` のフォルダ構成を保った `.tar.gz` ＋ `sha256sums.txt` を LINE で受け取り、`shasum -a 256 -c sha256sums.txt` で検証後に `scripts/build_main_datasets.py` でプール生成・選抜を実行する流れで問題ありません。モデル到着をお待ちしています。
