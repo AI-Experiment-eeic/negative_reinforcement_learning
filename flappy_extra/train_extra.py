@@ -59,11 +59,11 @@ from flappy_exp.train_branch import load_base_run, sha256_file, sha256_tensors
 
 from flappy_extra.encounters import fly
 from flappy_extra.fresh import FreshCourseSampler, FreshQueue
-from flappy_extra.generator import generate, load_forbidden
+from flappy_extra.generator import generate, generate_mixed, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
 
 REPO = Path(__file__).resolve().parents[1]
-CONDITIONS = ("D", "E")  # E = 毎回新しいランダムな編集コース（旧称 B'）
+CONDITIONS = ("D", "E", "D2")  # E = 毎回新しいランダムな編集コース（旧称 B'）、D2 = 作問AIの改良版
 CATEGORIES = ("trial", "pilot", "main")
 # 設定ファイルのキー -> 引数名
 CONFIG_MAP = {
@@ -75,6 +75,7 @@ CONFIG_MAP = {
     "fresh.round_steps": ("round_steps",), "fresh.round_courses": ("round_courses",),
     "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
+    "fresh.score": ("score",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
 }
 
 
@@ -108,6 +109,10 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--collect", type=int, default=150, help="D：作問AIの学び直しに飛ばすコースの本数（ラウンドごと）")
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
+    p.add_argument("--score", choices=["passed", "edit"], default="passed",
+                   help="作問AIの難しさの測り方（D1=passed、D2=edit）")
+    p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
+    p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
     p.add_argument("--num-edits", type=int, default=3)
@@ -211,6 +216,14 @@ def main(argv=None) -> int:
             courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-random/{tag}"),
                                    length=a.length, num_edits=a.num_edits, forbidden=forbidden,
                                    workers=a.workers, id_prefix=f"E{seed}-{tag}")
+        elif cond == "D2":
+            courses, st = generate_mixed(count=n, random_share=a.random_share,
+                                         rng_teacher=purpose_rng(seed, f"extra-gen-d2teacher/{tag}"),
+                                         rng_random=purpose_rng(seed, f"extra-gen-d2random/{tag}"),
+                                         model=teacher["model"], forbidden=forbidden, id_prefix=f"D2{seed}-{tag}",
+                                         length=a.length, num_edits=a.num_edits,
+                                         candidates_per_course=a.candidates_per_course, min_share=a.min_share,
+                                         workers=a.workers, score=a.score)
         else:
             courses, st = generate("teacher", count=n, rng=purpose_rng(seed, f"extra-gen-teacher/{tag}"),
                                    model=teacher["model"], length=a.length, num_edits=a.num_edits,
@@ -276,7 +289,7 @@ def main(argv=None) -> int:
         n_rounds = -(-a.total_steps // a.round_steps)
         for r in range(n_rounds):
             state["round"], state["od"] = r, 0
-            if cond == "D":
+            if cond in ("D", "D2"):
                 t0 = time.perf_counter()
                 ccourses, _ = generate("random", count=a.collect, rng=purpose_rng(seed, f"extra-collect/r{r}"),
                                        length=a.length, num_edits=a.num_edits, forbidden=forbidden, verify=False,
@@ -284,8 +297,9 @@ def main(argv=None) -> int:
                 pol = sb3_policy(model)
                 flights = [fly(c["heights"], pol, course_id=c["course_id"]) for c in ccourses]
                 X, y, dropped = encounters_to_xy([e for f in flights for e in f.encounters],
-                                                 {c["course_id"]: c["heights"] for c in ccourses})
-                fm = FailureModel().fit(X, y)
+                                                 {c["course_id"]: c["heights"] for c in ccourses},
+                                                 a.feature_version)
+                fm = FailureModel(feature_version=a.feature_version).fit(X, y)
                 teacher["model"] = fm
                 fm.save(run_dir / "teacher" / f"round{r}.json")
                 cost.append({"kind": "teacher_fit", "round": r, "seconds": round(time.perf_counter() - t0, 2),

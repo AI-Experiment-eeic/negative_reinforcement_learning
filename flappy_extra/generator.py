@@ -49,10 +49,11 @@ def load_forbidden(paths: Iterable[str]) -> Set[Tuple[int, ...]]:
         text = p.read_text()
         if p.suffix == ".jsonl":
             for line in text.splitlines():
-                if line.strip():
-                    out.add(tuple(int(x) for x in json.loads(line)["heights"]))
+                row = json.loads(line) if line.strip() else {}
+                if "heights" in row:  # 高さの列のない行（候補の評価記録など）は読み飛ばす
+                    out.add(tuple(int(x) for x in row["heights"]))
         else:
-            for c in json.loads(text)["courses"]:
+            for c in json.loads(text).get("courses", []):
                 out.add(tuple(int(x) for x in c["heights"]))
     return out
 
@@ -115,11 +116,17 @@ def generate(
     workers: int = 1,
     id_prefix: str = "X",
     verify: bool = True,
+    score: str = "passed",
 ) -> Tuple[List[Dict], Dict]:
     """mode="random"（E）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
 
     verify=False は、作問AIの学習データを集めるために鳥を飛ばすだけのコースに使う（出題には使わない）。
+    score は作問AIの難しさの測り方：
+    - "passed"（条件D1）：予測される通過本数が少ないほど難しい（model.course_risk）
+    - "edit"（条件D2）：難所ごとの「そこか直後で落ちる確率」の平均（model.edit_risk。位置で有利不利がない）
     """
+    if score not in ("passed", "edit"):
+        raise ValueError(f"score は passed か edit です: {score}")
     if mode not in ("random", "teacher"):
         raise ValueError(f"mode は random か teacher です: {mode}")
     if mode == "teacher" and model is None:
@@ -136,6 +143,10 @@ def generate(
             c.update(predicted_difficulty=r["difficulty"], predicted_passed=r["expected_passed"],
                      predicted_fail=r["fail_prob"], dominant_type=r["dominant_type"],
                      expected_by_type=r["expected_by_type"])
+            if score == "edit":
+                e = model.edit_risk(c["heights"], c["edited_pipe_ids"])
+                c.update(predicted_difficulty=e["edit_difficulty"], dominant_type=e["dominant_type"],
+                         expected_by_type=e["expected_by_type"])
 
     if mode == "teacher":
         order = _teacher_order(cands, count, min_share)
@@ -153,6 +164,7 @@ def generate(
         c["heights"] = list(c["heights"])
         c["source"] = mode
     stats["verify"] = verify
+    stats["score"] = score
     stats["accept_rate"] = round(count / stats["verified"], 4) if stats["verified"] else None
     if model is not None:
         stats["mean_predicted_passed"] = float(np.mean([c["predicted_passed"] for c in accepted]))
@@ -174,3 +186,42 @@ def _teacher_order(cands: List[Dict], count: int, min_share: float) -> List[Dict
     chosen = {id(c) for c in first}
     first.sort(key=lambda c: -c["predicted_difficulty"])
     return first + [c for c in by_score if id(c) not in chosen]
+
+
+def generate_mixed(
+    *,
+    count: int,
+    random_share: float,
+    rng_teacher: np.random.Generator,
+    rng_random: np.random.Generator,
+    model: FailureModel,
+    forbidden: Set[Tuple[int, ...]],
+    id_prefix: str = "X",
+    **kw,
+) -> Tuple[List[Dict], Dict]:
+    """条件D2：count 本のうち random_share の割合をランダム（Eと同じ作り方）、残りを作問AIで作り、交互に並べる。
+
+    苦手な形ばかりに偏らないよう、得意な形も含むランダムなコースを一定数混ぜる。
+    並べ方は決定論的で、どの位置でも作問AIとランダムの割合がほぼ random_share になる。
+    """
+    if not 0.0 <= random_share <= 1.0:
+        raise ValueError("random_share は 0〜1 です")
+    n_random = int(round(count * random_share))
+    n_teacher = count - n_random
+    teacher, tstats = (generate("teacher", count=n_teacher, rng=rng_teacher, model=model, forbidden=forbidden,
+                                id_prefix=f"{id_prefix}T", **kw) if n_teacher else ([], {}))
+    forb = set(forbidden) | {tuple(c["heights"]) for c in teacher}
+    random_kw = {k: v for k, v in kw.items() if k not in ("candidates_per_course", "min_share", "score")}
+    randoms, rstats = (generate("random", count=n_random, rng=rng_random, model=model, forbidden=forb,
+                                id_prefix=f"{id_prefix}R", **random_kw) if n_random else ([], {}))
+    out, it, ir = [], iter(teacher), iter(randoms)
+    for i in range(count):
+        # i+1 本目までのランダムの数が floor((i+1)*share) になるように選ぶ（share=0.5 なら作問AI・ランダムの交互）
+        want_random = int(np.floor((i + 1) * random_share + 1e-9)) - int(np.floor(i * random_share + 1e-9))
+        src = ir if (want_random and n_random) else it
+        c = next(src, None)
+        if c is None:
+            c = next(ir if src is it else it)
+        out.append(c)
+    return out, {"teacher": tstats, "random": rstats, "random_share": random_share,
+                 "n_teacher": n_teacher, "n_random": n_random}

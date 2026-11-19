@@ -197,3 +197,85 @@ def test_fresh_queue_drain_and_empty_error():
     assert q.drain() == 2 and len(q) == 0
     with pytest.raises(RuntimeError):
         q.pop()
+
+
+# ------------------------------------------------------------ 条件D2（改良版）
+def test_features_v2_adds_position_and_keeps_v1():
+    from flappy_extra.features import feature_names, n_features, pos_bin
+
+    assert n_features("v1") == N_FEATURES == 53 and n_features("v2") == 71
+    assert feature_names("v2")[:53] == feature_names("v1")
+    h = [150] * 20
+    assert np.array_equal(pipe_features(h, 4, "v2")[:53], pipe_features(h, 4))
+    assert [pos_bin(k, 20) for k in (0, 6, 7, 13, 14, 19)] == [0, 0, 1, 1, 2, 2]
+    names = [n for n, v in zip(feature_names("v2"), pipe_features([150] * 15 + [250] + [150] * 4, 15, "v2")) if v]
+    assert "pos_late" in names and "d1_down_big*pos_late" in names
+
+
+def _planted(version, late_only):
+    """「大きな下り段差で fall_late」という弱点（late_only なら後半だけ）を埋め込んだデータでモデルを作る。"""
+    from flappy_extra.encounters import Encounter
+    from flappy_extra.features import pos_bin
+
+    rng = np.random.default_rng(3)
+    courses, encs = {}, []
+    for i in range(400):
+        h, _ = sample_edited_heights(rng, 20, 3)
+        cid = f"c{i}"
+        courses[cid] = h
+        for k in range(20):
+            weak = (h[k] - h[k - 1] if k else 0) >= 80 and (not late_only or pos_bin(k, 20) == 2)
+            if weak and rng.random() < 0.7:
+                encs.append(Encounter(cid, k, h[k], "fall_late"))
+                break
+            encs.append(Encounter(cid, k, h[k], "pass"))
+    X, y, _ = encounters_to_xy(encs, courses, version)
+    return FailureModel(feature_version=version).fit(X, y, iters=1500)
+
+
+def test_edit_risk_does_not_favor_early_positions():
+    """D1 の点数は難所が早いほど高くなるが、D2 の点数（難所ごとの落ちやすさ）は位置で変わらない。"""
+    m = _planted("v1", late_only=False)
+    early = [150] * 3 + [250] + [150] * 16  # 3 本目に大きな下り
+    late = [150] * 15 + [250] + [150] * 4  # 15 本目に同じ下り
+    assert m.course_risk(early)["difficulty"] > m.course_risk(late)["difficulty"] + 0.1
+    e, l_ = m.edit_risk(early, [3]), m.edit_risk(late, [15])
+    assert abs(e["edit_difficulty"] - l_["edit_difficulty"]) < 1e-9
+    assert e["dominant_type"] == "fall_late"
+
+
+def test_edit_risk_with_position_features_learns_late_weakness():
+    """後半だけが苦手な鳥なら、位置つきの特徴量（v2）で後半の難所を難しいと判断する。"""
+    m = _planted("v2", late_only=True)
+    early = [150] * 3 + [250] + [150] * 16
+    late = [150] * 15 + [250] + [150] * 4
+    assert m.edit_risk(late, [15])["edit_difficulty"] > m.edit_risk(early, [3])["edit_difficulty"] + 0.2
+
+
+def test_generate_mixed_share_order_and_determinism():
+    from flappy_extra.generator import generate_mixed
+
+    m = _planted("v2", late_only=False)
+    kw = dict(count=6, random_share=0.5, model=m, forbidden=set(), candidates_per_course=4, workers=1,
+              score="edit", id_prefix="Z")
+    a, st = generate_mixed(rng_teacher=purpose_rng(1, "t"), rng_random=purpose_rng(1, "r"), **kw)
+    b, _ = generate_mixed(rng_teacher=purpose_rng(1, "t"), rng_random=purpose_rng(1, "r"), **kw)
+    assert [c["heights"] for c in a] == [c["heights"] for c in b]
+    assert [c["source"] for c in a] == ["teacher", "random"] * 3
+    assert st["n_teacher"] == st["n_random"] == 3 and st["teacher"]["score"] == "edit"
+    assert len({tuple(c["heights"]) for c in a}) == 6 and all(c["verified_actions"] for c in a)
+
+
+def test_load_forbidden_reads_every_course_file_in_data():
+    """data/ 以下の全 JSONL（Cの候補の評価記録など、高さのない行を含む）を読めて、P・T・プールの高さが入る。"""
+    from pathlib import Path
+
+    from flappy_extra.generator import load_forbidden
+
+    repo = Path(__file__).resolve().parents[1]
+    paths = sorted((repo / "data").rglob("*.jsonl"))
+    forb = load_forbidden(paths)
+    lengths = {len(h) for h in forb}
+    assert 20 in lengths and len(forb) > 1000
+    if (repo / "data/main/T2.jsonl").exists():
+        assert 50 in lengths

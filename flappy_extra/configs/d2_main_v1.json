@@ -1,0 +1,30 @@
+{
+  "config_id": "d2-main-v1",
+  "description": "条件D2（作問AIの改良版）の本番の分岐学習（seed 0〜4）。D1（de-main-v1 の条件D）からの変更は3点：(1) 難しさを『難所ごとの、そこか直後で落ちる確率の平均』で測る（D1 は予測通過本数で、難所をコースの最初に詰めるほど有利だった）、(2) 特徴量に土管の位置（前半・中盤・後半）と『段差×位置』を加える（作問AIは位置も選ぶが、鳥が本当にその位置で弱いときだけ選ばれる）、(3) 新しいコースの半分を、条件Eと同じ作り方のランダムな編集コースにする（苦手な形への偏りを防ぐ）。それ以外（追加学習量・並列環境・PPO・学習曲線・型分け・学び直しの間隔・調べる飛行の本数・確保・通過可能性の確認）は de-main-v1 と同じ。D1 と D2 のどちらを条件Dとして最終評価に回すかは、T を使う前に、本番の5羽の P2-test での『D − E の seed 平均』が大きいほうに決める（2026-11-19、D2 の練習前に決定）。条件D・E・D2 を本実験に組み込むことは班の合意待ち（担当Aの提案）。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "branch",
+  "conditions": ["D2"],
+  "train_seeds": [0, 1, 2, 3, 4],
+  "base_category": "main",
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "n_envs": 4,
+  "torch_threads": 1,
+  "pool_prob": 0.5,
+  "course": {"length": 20, "num_edits": 3, "pipe_gap": 100, "max_episode_steps": 5000},
+  "fresh": {
+    "round_steps": 100000,
+    "round_courses": 120,
+    "refill_size": 40,
+    "collect": 150,
+    "candidates_per_course": 30,
+    "min_share": 0.1,
+    "score": "edit",
+    "feature_version": "v2",
+    "random_share": 0.5
+  },
+  "curve_set": "data/courses/M.json",
+  "eval_sets": ["data/courses/P2-test.json", "data/courses/M.json", "data/courses/P1.json"],
+  "workers": 1
+}

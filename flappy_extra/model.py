@@ -9,6 +9,13 @@
 予測される通過本数 = Σ_k Π_{j≤k} p_pass(j)。難しさ difficulty = 1 − 予測通過本数 / L とし、作問AIはこれで並べる
 （失敗する確率は弱い鳥ではどのコースも 1 に張り付くが、通過本数は張り付かない）。
 （土管ごとの結果を独立とみなす近似。この近似の限界は記録に書く。）
+
+条件D2の難しさ（edit_risk）：D1 の difficulty は「早く落ちるほど難しい」ので、難所をコースの最初に詰めるほど
+有利になっていた（本番の5羽で、D1 の最初の難所は平均 3〜4 本目、E は 6 本目）。D2 では、位置で有利不利が
+出ないよう、難所（編集した土管）ごとに「そこか直後の土管で落ちる確率」
+  r(k) = 1 − p_pass(k) × p_pass(k+1)
+を求め、難所について平均したものを難しさとする。位置は、特徴量 v2 の位置の帯を通してだけ効く
+（鳥が本当にその位置で弱いときだけ、その位置が選ばれる）。
 """
 
 from __future__ import annotations
@@ -21,7 +28,7 @@ from typing import Dict, List, Sequence
 import numpy as np
 
 from flappy_extra.encounters import OUTCOMES, Encounter
-from flappy_extra.features import N_FEATURES, course_features, feature_names, pipe_features
+from flappy_extra.features import course_features, feature_names, n_features, pipe_features
 
 
 def _softmax(z: np.ndarray) -> np.ndarray:
@@ -37,6 +44,7 @@ class FailureModel:
     b: np.ndarray = None  # (C,)
     l2: float = 1e-3
     fit_info: Dict = field(default_factory=dict)
+    feature_version: str = "v1"
 
     # ------------------------------------------------------------ 学習
     def fit(self, X: np.ndarray, y: np.ndarray, *, iters: int = 3000, lr: float = 0.5) -> "FailureModel":
@@ -65,7 +73,7 @@ class FailureModel:
     # ------------------------------------------------------------ コースの難しさ
     def course_risk(self, heights: Sequence[int]) -> Dict:
         """コースの失敗確率と、型ごとの失敗の起きやすさ、最も起きやすい型を返す。"""
-        P = self.predict_proba(course_features(heights))
+        P = self.predict_proba(course_features(heights, self.feature_version))
         p_pass = P[:, 0]
         alive = np.concatenate([[1.0], np.cumprod(p_pass)[:-1]])
         first_fail = alive[:, None] * P[:, 1:]  # (L, 型)
@@ -80,9 +88,28 @@ class FailureModel:
             "pipe_fail_prob": [float(1 - p) for p in p_pass],
         }
 
+    def edit_risk(self, heights: Sequence[int], edited_pipe_ids: Sequence[int]) -> Dict:
+        """条件D2の難しさ：難所ごとの「そこか直後で落ちる確率」の平均と、型ごとの内訳。"""
+        P = self.predict_proba(course_features(heights, self.feature_version))
+        L = len(heights)
+        risks, by_type = [], np.zeros(len(self.classes) - 1)
+        for k in edited_pipe_ids:
+            nxt = P[k + 1] if k + 1 < L else None
+            p_next_pass = nxt[0] if nxt is not None else 1.0
+            risks.append(1.0 - P[k, 0] * p_next_pass)
+            by_type += P[k, 1:] + (P[k, 0] * nxt[1:] if nxt is not None else 0.0)
+        by_type /= max(len(edited_pipe_ids), 1)
+        return {
+            "edit_difficulty": float(np.mean(risks)) if risks else 0.0,
+            "edit_risks": [float(r) for r in risks],
+            "expected_by_type": {t: float(v) for t, v in zip(self.classes[1:], by_type)},
+            "dominant_type": self.classes[1 + int(np.argmax(by_type))],
+        }
+
     # ------------------------------------------------------------ 保存
     def to_dict(self) -> Dict:
-        return {"classes": self.classes, "feature_names": feature_names(), "l2": self.l2,
+        return {"classes": self.classes, "feature_version": self.feature_version,
+                "feature_names": feature_names(self.feature_version), "l2": self.l2,
                 "W": self.W.tolist(), "b": self.b.tolist(), "fit_info": self.fit_info}
 
     def save(self, path) -> None:
@@ -91,13 +118,15 @@ class FailureModel:
     @classmethod
     def load(cls, path) -> "FailureModel":
         d = json.loads(Path(path).read_text())
-        if d["feature_names"] != feature_names():
+        version = d.get("feature_version", "v1")
+        if d["feature_names"] != feature_names(version):
             raise ValueError("特徴量の定義が保存時と違います")
-        return cls(classes=d["classes"], W=np.array(d["W"]), b=np.array(d["b"]), l2=d["l2"], fit_info=d["fit_info"])
+        return cls(classes=d["classes"], W=np.array(d["W"]), b=np.array(d["b"]), l2=d["l2"], fit_info=d["fit_info"],
+                   feature_version=version)
 
     def top_weights(self, k: int = 8) -> Dict[str, List]:
         """型ごとに、その型の確率を最も上げる特徴（通過に対する重みの差）を返す（説明用）。"""
-        names = feature_names()
+        names = feature_names(self.feature_version)
         out = {}
         for ci, cname in enumerate(self.classes[1:], start=1):
             diff = self.W[:, ci] - self.W[:, 0]
@@ -107,7 +136,8 @@ class FailureModel:
 
 
 # ---------------------------------------------------------------- データと指標
-def encounters_to_xy(encounters: Sequence[Encounter], heights_by_course: Dict[str, Sequence[int]]):
+def encounters_to_xy(encounters: Sequence[Encounter], heights_by_course: Dict[str, Sequence[int]],
+                     version: str = "v1"):
     """遭遇の列を (X, y) にする。結果が "other" の遭遇は除く（除いた数も返す）。"""
     idx = {c: i for i, c in enumerate(OUTCOMES)}
     X, y, dropped = [], [], 0
@@ -115,9 +145,9 @@ def encounters_to_xy(encounters: Sequence[Encounter], heights_by_course: Dict[st
         if e.outcome not in idx:
             dropped += 1
             continue
-        X.append(pipe_features(heights_by_course[e.course_id], e.pipe_id))
+        X.append(pipe_features(heights_by_course[e.course_id], e.pipe_id, version))
         y.append(idx[e.outcome])
-    X = np.array(X) if X else np.zeros((0, N_FEATURES))
+    X = np.array(X) if X else np.zeros((0, n_features(version)))
     return X, np.array(y, dtype=int), dropped
 
 

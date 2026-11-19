@@ -53,7 +53,7 @@ CSV_COLUMNS = (
 )
 # 計画書 6「重複と未完了を防ぐ」の集計キー
 KEY_COLUMNS = ("experiment_version", "condition", "train_seed", "eval_set_version", "course_id")
-CONDITIONS = ("A", "B", "C", "D", "E", "base")  # D・E は担当Aの提案（班の合意待ち）
+CONDITIONS = ("A", "B", "C", "D", "E", "D2", "base")  # D・E・D2 は担当Aの提案（班の合意待ち）
 END_REASONS = ("success", "collision", "truncated")
 COLLISION_CAUSES = ("ground", "pipe_upper", "pipe_lower", "unknown")
 

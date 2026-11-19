@@ -80,19 +80,27 @@ def main() -> int:
             "completion_rate": round(float(np.mean([c for _, c in v])), 3)}
     for sname, by_seed in summary.items():
         print(f"\n== {sname}（平均通過本数 / 完走率）")
-        print(f"{'seed':>6} {'base':>14} {'E':>14} {'D':>14} {'D-E':>8}")
+        print(f"{'seed':>6} {'base':>14} {'E':>14} {'D':>14} {'D2':>14} {'D-E':>8} {'D2-E':>8}")
         diffs = []
+        diffs2 = []
         for seed, d in by_seed.items():
             cell = lambda c: f"{d[c]['mean_passed']:.2f}/{d[c]['completion_rate']:.2f}" if c in d else "-"  # noqa: E731
             diff = d["D"]["mean_passed"] - d["E"]["mean_passed"] if "D" in d and "E" in d else None
+            diff2 = d["D2"]["mean_passed"] - d["E"]["mean_passed"] if "D2" in d and "E" in d else None
             if diff is not None:
                 diffs.append(diff)
                 d["D_minus_E_mean_passed"] = round(diff, 3)
-            print(f"{seed:>6} {cell('base'):>14} {cell('E'):>14} {cell('D'):>14} "
-                  f"{'' if diff is None else f'{diff:+.2f}':>8}")
+            if diff2 is not None:
+                diffs2.append(diff2)
+                d["D2_minus_E_mean_passed"] = round(diff2, 3)
+            print(f"{seed:>6} {cell('base'):>14} {cell('E'):>14} {cell('D'):>14} {cell('D2'):>14} "
+                  f"{'' if diff is None else f'{diff:+.2f}':>8} {'' if diff2 is None else f'{diff2:+.2f}':>8}")
         if diffs:
             by_seed["mean_D_minus_E"] = round(float(np.mean(diffs)), 3)
             print(f"  seed平均の D−E: {np.mean(diffs):+.2f}（seed数 {len(diffs)}）")
+        if diffs2:
+            by_seed["mean_D2_minus_E"] = round(float(np.mean(diffs2)), 3)
+            print(f"  seed平均の D2−E: {np.mean(diffs2):+.2f}（seed数 {len(diffs2)}）")
     cost = {f"{c}_seed{s}": {"teacher_and_generation_s": r["cost"]["teacher_and_generation_s"],
                              "train_s": r["cost"]["train_s"], "flight_steps_for_teacher": r["cost"]["flight_steps_for_teacher"],
                              "fresh": r["result"]["fresh"]} for (c, s), r in runs.items()}
