@@ -41,6 +41,24 @@ def test_normal_course_uses_eight_levels_independently():
     assert np.all(np.abs(freq - 1 / 8) < 0.01)
 
 
+def test_official_normal_generator_matches_c_verified_generator():
+    """学習用の通常コース生成器（確認なし）は、C の確認付き生成器と同じ高さ列を出す。
+
+    同じ乱数状態から始めれば、C の生成器は 1 回目で確認に合格し、同じ列を返す。
+    つまり両者の違いは「確認するかどうか」だけである。
+    """
+    from flappy_exp.courses import sample_normal_course_heights
+
+    rng_a, rng_c = purpose_rng(7, "equivalence"), purpose_rng(7, "equivalence")
+    for _ in range(5):
+        assert generate_normal_course(rng_a, 20) == sample_normal_course_heights(rng_c, 20)
+
+
+def test_sampler_uses_official_normal_generator_by_default():
+    s = CourseSampler(condition="A", seed=0)
+    assert s._normal_generator is generate_normal_course
+
+
 def test_condition_A_never_uses_pool():
     s = CourseSampler(condition="A", seed=0)
     specs = [s.sample() for _ in range(1000)]

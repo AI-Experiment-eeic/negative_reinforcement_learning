@@ -106,12 +106,16 @@ def load_eval_set(path: os.PathLike) -> EvalSet:
 # ------------------------------------------------------------------ モデル
 @dataclass(frozen=True)
 class ModelEntry:
-    """評価するモデル 1 つ。load は方策（obs, info -> 0/1）を返す関数。"""
+    """評価するモデル 1 つ。load は方策（obs, info -> 0/1）を返す関数。
+
+    meta は manifest にそのまま残す出どころの情報（実行ID、モデルファイルのハッシュなど）。
+    """
 
     model_id: str
     condition: str
     train_seed: int
     load: Callable[[], Policy]
+    meta: Dict[str, Any] = field(default_factory=dict, compare=False)
 
 
 def sb3_ppo_loader(path: os.PathLike) -> Callable[[], Policy]:
@@ -247,7 +251,8 @@ def run_evaluation(
         "platform": platform.platform(),
         "versions": _versions(),
         "models": [
-            {"model_id": m.model_id, "condition": m.condition, "train_seed": int(m.train_seed)}
+            {"model_id": m.model_id, "condition": m.condition, "train_seed": int(m.train_seed),
+             **({"meta": m.meta} if m.meta else {})}
             for m in models
         ],
         "eval_sets": [
