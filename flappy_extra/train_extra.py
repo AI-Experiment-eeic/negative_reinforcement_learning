@@ -78,6 +78,7 @@ CONFIG_MAP = {
     "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
     "fresh.score": ("score",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
+    "fresh.target": ("target",),
 }
 
 
@@ -111,7 +112,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--collect", type=int, default=150, help="D：作問AIの学び直しに飛ばすコースの本数（ラウンドごと）")
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
-    p.add_argument("--score", choices=["passed", "edit"], default="passed",
+    p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
+    p.add_argument("--score", choices=["passed", "edit", "target"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
@@ -235,7 +237,7 @@ def main(argv=None) -> int:
                                    model=teacher["model"], length=a.length, num_edits=a.num_edits,
                                    candidates_per_course=a.candidates_per_course, min_share=a.min_share,
                                    forbidden=forbidden, workers=a.workers, id_prefix=f"{cond}{seed}-{tag}",
-                                   score=a.score)
+                                   score=a.score, target=a.target)
         forbidden.update(tuple(c["heights"]) for c in courses)
         for c in courses:
             fresh_log.write(json.dumps({k: v for k, v in c.items() if k != "verified_actions"},

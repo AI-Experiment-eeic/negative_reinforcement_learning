@@ -117,16 +117,19 @@ def generate(
     id_prefix: str = "X",
     verify: bool = True,
     score: str = "passed",
+    target: float = 0.3,
 ) -> Tuple[List[Dict], Dict]:
     """mode="random"（E）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
 
     verify=False は、作問AIの学習データを集めるために鳥を飛ばすだけのコースに使う（出題には使わない）。
     score は作問AIの難しさの測り方：
     - "passed"（条件D1）：予測される通過本数が少ないほど難しい（model.course_risk）
-    - "edit"（条件D2）：難所ごとの「そこか直後で落ちる確率」の平均（model.edit_risk。位置で有利不利がない）
+    - "edit"（条件D2・D3）：難所ごとの「そこか直後で落ちる確率」の平均（model.edit_risk。位置で有利不利がない）
+    - "target"（条件D4）：難所ごとの落ちる確率が target（例 0.3）に近いほど良い（ちょうどよい難しさ）。
+      簡単すぎる難所と難しすぎる難所を避ける。点数は −（|落ちる確率 − target| の平均）
     """
-    if score not in ("passed", "edit"):
-        raise ValueError(f"score は passed か edit です: {score}")
+    if score not in ("passed", "edit", "target"):
+        raise ValueError(f"score は passed・edit・target のどれかです: {score}")
     if mode not in ("random", "teacher"):
         raise ValueError(f"mode は random か teacher です: {mode}")
     if mode == "teacher" and model is None:
@@ -143,10 +146,13 @@ def generate(
             c.update(predicted_difficulty=r["difficulty"], predicted_passed=r["expected_passed"],
                      predicted_fail=r["fail_prob"], dominant_type=r["dominant_type"],
                      expected_by_type=r["expected_by_type"])
-            if score == "edit":
+            if score in ("edit", "target"):
                 e = model.edit_risk(c["heights"], c["edited_pipe_ids"])
                 c.update(predicted_difficulty=e["edit_difficulty"], dominant_type=e["dominant_type"],
-                         expected_by_type=e["expected_by_type"])
+                         expected_by_type=e["expected_by_type"], edit_risks=e["edit_risks"])
+                if score == "target":
+                    # 並べ替えに使う値（大きいほど優先）。ちょうどよい難しさに近いほど大きい
+                    c["predicted_difficulty"] = -float(np.mean([abs(r - target) for r in e["edit_risks"]]))
 
     if mode == "teacher":
         order = _teacher_order(cands, count, min_share)
@@ -165,6 +171,9 @@ def generate(
         c["source"] = mode
     stats["verify"] = verify
     stats["score"] = score
+    if score == "target":
+        stats["target"] = target
+        stats["mean_edit_risk"] = float(np.mean([r for c in accepted for r in c["edit_risks"]]))
     stats["accept_rate"] = round(count / stats["verified"], 4) if stats["verified"] else None
     if model is not None:
         stats["mean_predicted_passed"] = float(np.mean([c["predicted_passed"] for c in accepted]))

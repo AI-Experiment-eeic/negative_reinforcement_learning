@@ -279,3 +279,17 @@ def test_load_forbidden_reads_every_course_file_in_data():
     assert 20 in lengths and len(forb) > 1000
     if (repo / "data/main/T2.jsonl").exists():
         assert 50 in lengths
+
+
+def test_target_score_prefers_moderate_edits():
+    """D4：落ちる確率が target に近い難所のコースを優先し、難しすぎるものと簡単すぎるものを避ける。"""
+    m = _planted("v2", late_only=False)  # 大きな下り段差で落ちやすい鳥
+    rng = purpose_rng(9, "target-test")
+    out, st = generate("teacher", count=5, rng=rng, model=m, candidates_per_course=10, workers=1,
+                       score="target", target=0.3)
+    assert st["score"] == "target" and st["target"] == 0.3
+    risks = [r for c in out for r in c["edit_risks"]]
+    cands, _ = generate("random", count=5, rng=purpose_rng(9, "target-test-rand"), model=m, workers=1)
+    rand_risks = [m.edit_risk(c["heights"], c["edited_pipe_ids"])["edit_risks"] for c in cands]
+    gap = lambda rs: np.mean([abs(r - 0.3) for r in rs])  # noqa: E731
+    assert gap(risks) < gap([r for rr in rand_risks for r in rr])
