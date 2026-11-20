@@ -56,3 +56,27 @@ def progress_table(prev: Optional[Dict[Cell, Tuple[int, int]]], cur: Dict[Cell, 
 
 def course_progress(table: Dict[Cell, float], heights: Sequence[int], edited_pipe_ids: Sequence[int]) -> float:
     return float(sum(table[cell_of(heights, k)] for k in edited_pipe_ids) / max(len(edited_pipe_ids), 1))
+
+
+def mistake_patterns(courses, flights):
+    """条件D7：鳥が実際に落ちた難所の形を集める。
+
+    難所 k（編集した土管）か、その直後 k+1 で落ちた飛行について、（直前の高さ, 難所の高さ）を返す。
+    直前の土管も難所（通常の高さでない）のときは、編集の規則のまま別の位置へ移せないので除く。
+    """
+    from flappy_exp.courses import NORMAL_HEIGHTS
+    normal = {int(x) for x in NORMAL_HEIGHTS}
+    out = []
+    for c, f in zip(courses, flights):
+        fail_pipe = None
+        for e in f.encounters:
+            if e.outcome != "pass":
+                fail_pipe = e.pipe_id
+        if fail_pipe is None:
+            continue
+        h = c["heights"]
+        for k in c["edited_pipe_ids"]:
+            if fail_pipe in (k, k + 1) and int(h[k - 1]) in normal:
+                out.append((int(h[k - 1]), int(h[k])))
+                break
+    return out

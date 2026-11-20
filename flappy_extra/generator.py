@@ -119,6 +119,7 @@ def generate(
     score: str = "passed",
     target: float = 0.3,
     progress: Optional[Dict] = None,
+    mistakes: Optional[Sequence[Tuple[int, int]]] = None,
 ) -> Tuple[List[Dict], Dict]:
     """mode="random"（E）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
 
@@ -130,9 +131,12 @@ def generate(
       簡単すぎる難所と難しすぎる難所を避ける。点数は −（|落ちる確率 − target| の平均）
     - "progress"（条件D5）：難所の形ごとの「前のラウンドからの失敗率の変化の大きさ」（学習の進み具合）の平均。
       progress（flappy_extra.progress.progress_table の表）が必要
+    - "mistake"（条件D7）：作問AIの予測は使わない。鳥が実際に落ちた難所の形（直前の高さ, 難所の高さ）を
+      mistakes から1つ選び、新しいコースのランダムな位置に埋め込む。残りの難所は編集の規則どおりランダム。
+      落ちた形がまだない（mistakes が空）ときは、ランダムな候補を使う
     """
-    if score not in ("passed", "edit", "target", "progress"):
-        raise ValueError(f"score は passed・edit・target・progress のどれかです: {score}")
+    if score not in ("passed", "edit", "target", "progress", "mistake"):
+        raise ValueError(f"score は passed・edit・target・progress・mistake のどれかです: {score}")
     if score == "progress" and mode == "teacher" and progress is None:
         raise ValueError("score=progress には学習の進み具合の表が必要です")
     if mode not in ("random", "teacher"):
@@ -141,11 +145,14 @@ def generate(
         raise ValueError("teacher には作問AIのモデルが必要です")
     forbidden = forbidden or set()
     n_cand = count * candidates_per_course if mode == "teacher" else count * 3
-    cands, dup = _candidates(rng, n_cand, length, num_edits, forbidden)
+    if mode == "teacher" and score == "mistake" and mistakes:
+        cands, dup = _mistake_candidates(rng, count * 3, mistakes, length, num_edits, forbidden)
+    else:
+        cands, dup = _candidates(rng, n_cand, length, num_edits, forbidden)
     stats = {"mode": mode, "requested": count, "candidates": len(cands), "duplicates_skipped": dup,
              "verified": 0, "rejected": 0}
 
-    if model is not None:
+    if model is not None and score != "mistake":
         for c in cands:
             r = model.course_risk(c["heights"])
             c.update(predicted_difficulty=r["difficulty"], predicted_passed=r["expected_passed"],
@@ -162,7 +169,9 @@ def generate(
                     from flappy_extra.progress import course_progress
                     c["predicted_difficulty"] = course_progress(progress, c["heights"], c["edited_pipe_ids"])
 
-    if mode == "teacher":
+    if mode == "teacher" and score == "mistake":
+        order = cands  # 落ちた形はすでに鳥の実際の失敗から選んでいるので、並べ替えない
+    elif mode == "teacher":
         order = _teacher_order(cands, count, min_share)
     else:
         order = cands
@@ -183,11 +192,41 @@ def generate(
         stats["target"] = target
         stats["mean_edit_risk"] = float(np.mean([r for c in accepted for r in c["edit_risks"]]))
     stats["accept_rate"] = round(count / stats["verified"], 4) if stats["verified"] else None
-    if model is not None:
+    if score == "mistake":
+        stats["mistake_patterns_available"] = len(mistakes or [])
+        stats["from_mistakes"] = sum("mistake_pattern" in c for c in accepted)
+    if model is not None and score != "mistake":
         stats["mean_predicted_passed"] = float(np.mean([c["predicted_passed"] for c in accepted]))
         stats["mean_predicted_fail"] = float(np.mean([c["predicted_fail"] for c in accepted]))
         stats["dominant_type_counts"] = {t: sum(c["dominant_type"] == t for c in accepted) for t in FAILURE_TYPES}
     return accepted, stats
+
+
+def _mistake_candidates(rng, n, mistakes, length, num_edits, forbidden: Set) -> Tuple[List[Dict], int]:
+    """落ちた形（直前の高さ, 難所の高さ）を1つ、ランダムな位置 j に埋め込む（j−1 に直前の高さ、j に難所の高さ）。
+
+    残りの num_edits−1 本の難所は、j−1・j・j+1 以外の編集できる位置に、編集の規則どおり置く。
+    """
+    editable = list(range(3, length - 1))
+    seen: Set = set()
+    out, dup = [], 0
+    for _ in range(n):
+        pre, hard = mistakes[int(rng.integers(len(mistakes)))]
+        h = [int(x) for x in rng.choice(NORMAL_HEIGHTS, size=length)]
+        j = int(rng.choice(editable))
+        h[j - 1], h[j] = pre, hard
+        rest = [p for p in editable if p not in (j - 1, j, j + 1)]
+        others = sorted(int(i) for i in rng.choice(rest, size=num_edits - 1, replace=False))
+        for pid in others:
+            cand = [x for x in EDIT_HEIGHTS if abs(x - h[pid - 1]) >= DEFAULT_STEEP_THRESHOLD]
+            h[pid] = int(rng.choice(cand))
+        t = tuple(h)
+        if t in forbidden or t in seen:
+            dup += 1
+            continue
+        seen.add(t)
+        out.append({"heights": t, "edited_pipe_ids": sorted(others + [j]), "mistake_pattern": [pre, hard]})
+    return out, dup
 
 
 def _teacher_order(cands: List[Dict], count: int, min_share: float) -> List[Dict]:
@@ -228,7 +267,8 @@ def generate_mixed(
     teacher, tstats = (generate("teacher", count=n_teacher, rng=rng_teacher, model=model, forbidden=forbidden,
                                 id_prefix=f"{id_prefix}T", **kw) if n_teacher else ([], {}))
     forb = set(forbidden) | {tuple(c["heights"]) for c in teacher}
-    random_kw = {k: v for k, v in kw.items() if k not in ("candidates_per_course", "min_share", "score", "target", "progress")}
+    random_kw = {k: v for k, v in kw.items()
+                 if k not in ("candidates_per_course", "min_share", "score", "target", "progress", "mistakes")}
     randoms, rstats = (generate("random", count=n_random, rng=rng_random, model=model, forbidden=forb,
                                 id_prefix=f"{id_prefix}R", **random_kw) if n_random else ([], {}))
     out, it, ir = [], iter(teacher), iter(randoms)

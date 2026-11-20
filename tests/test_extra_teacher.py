@@ -319,3 +319,37 @@ def test_edit_cell_counts_uses_actual_failures():
     bad = fly(course["heights"], lambda o, i: 0, course_id="c")  # 最初の土管の前で落ちる
     assert edit_cell_counts([course], [ok]) == {cell: (0, 1) for cell in [(3, 1)]}  # 170−100=+70 は「下り」
     assert edit_cell_counts([course], [bad]) == {}  # 難所まで来ていない
+
+
+def test_mistake_candidates_embed_pattern_and_keep_edit_rule():
+    import numpy as np
+    from flappy_exp.courses import EDIT_HEIGHTS, NORMAL_HEIGHTS, DEFAULT_STEEP_THRESHOLD
+    from flappy_extra.generator import _mistake_candidates
+    pats = [(100, 220), (170, 50)]
+    cands, _ = _mistake_candidates(np.random.default_rng(0), 200, pats, 20, 3, set())
+    assert len(cands) > 150
+    normal = set(int(x) for x in NORMAL_HEIGHTS)
+    for c in cands:
+        h, ids = c["heights"], c["edited_pipe_ids"]
+        assert len(h) == 20 and len(ids) == 3 and len(set(ids)) == 3
+        assert all(3 <= k <= 18 for k in ids)
+        for k in ids:
+            assert h[k] in EDIT_HEIGHTS and abs(h[k] - h[k - 1]) >= DEFAULT_STEEP_THRESHOLD
+        for k in range(20):
+            if k not in ids:
+                assert h[k] in normal
+        pre, hard = c["mistake_pattern"]
+        assert any(h[k - 1] == pre and h[k] == hard for k in ids)
+
+
+def test_mistake_patterns_from_flights():
+    from types import SimpleNamespace as NS
+    from flappy_extra.progress import mistake_patterns
+    course = {"heights": [130] * 5 + [240] + [130] * 14, "edited_pipe_ids": [5]}
+    enc = lambda pid, out: NS(pipe_id=pid, outcome=out)
+    fail_at_edit = NS(encounters=[enc(i, "pass") for i in range(5)] + [enc(5, "top")])
+    fail_after = NS(encounters=[enc(i, "pass") for i in range(6)] + [enc(6, "bottom")])
+    fail_far = NS(encounters=[enc(i, "pass") for i in range(10)] + [enc(10, "top")])
+    ok = NS(encounters=[enc(i, "pass") for i in range(20)])
+    got = mistake_patterns([course] * 4, [fail_at_edit, fail_after, fail_far, ok])
+    assert got == [(130, 240), (130, 240)]
