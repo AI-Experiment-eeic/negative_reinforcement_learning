@@ -79,7 +79,7 @@ CONFIG_MAP = {
     "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
     "fresh.score": ("score",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
-    "fresh.target": ("target",),
+    "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",),
 }
 
 
@@ -117,6 +117,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--score", choices=["passed", "edit", "target", "progress"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
+    p.add_argument("--teacher-window", type=int, default=1,
+                   help="D6：作問AIの学びに使う、直近のラウンドの数（1 は今のラウンドの飛行だけ。D1〜D5 は 1）")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
@@ -315,6 +317,11 @@ def main(argv=None) -> int:
                 X, y, dropped = encounters_to_xy([e for f in flights for e in f.encounters],
                                                  {c["course_id"]: c["heights"] for c in ccourses},
                                                  a.feature_version)
+                # 直近 teacher_window ラウンドの飛行を合わせて学ぶ（出題の傾向がラウンドごとに急に変わらないように）
+                teacher.setdefault("data", []).append((X, y))
+                teacher["data"] = teacher["data"][-a.teacher_window:]
+                X = np.concatenate([d[0] for d in teacher["data"]])
+                y = np.concatenate([d[1] for d in teacher["data"]])
                 fm = FailureModel(feature_version=a.feature_version).fit(X, y)
                 teacher["model"] = fm
                 fm.save(run_dir / "teacher" / f"round{r}.json")
@@ -330,7 +337,8 @@ def main(argv=None) -> int:
                              "collect_mean_passed": float(np.mean([f.passed for f in flights])),
                              "failure_types": {t: sum(f.failure_type == t for f in flights)
                                                for t in fm.classes[1:]},
-                             "class_counts": fm.fit_info["class_counts"], "dropped_other": dropped})
+                             "class_counts": fm.fit_info["class_counts"], "dropped_other": dropped,
+                             "teacher_window_rounds": len(teacher["data"]), "fit_rows": int(len(y))})
             discarded = queue.drain()
             if r:
                 cost.append({"kind": "discard", "round": r, "unused_courses": discarded})
