@@ -203,7 +203,7 @@ def generate(
 
 
 def _mistake_candidates(rng, n, mistakes, length, num_edits, forbidden: Set) -> Tuple[List[Dict], int]:
-    """落ちた形（直前の高さ, 難所の高さ）を1つ、ランダムな位置 j に埋め込む（j−1 に直前の高さ、j に難所の高さ）。
+    """落ちた形（直前の高さ, 難所の高さ[, 直後の高さ]）を1つ、ランダムな位置 j に埋め込む（j−1 に直前、j に難所、j+1 に直後）。
 
     残りの num_edits−1 本の難所は、j−1・j・j+1 以外の編集できる位置に、編集の規則どおり置く。
     """
@@ -211,10 +211,13 @@ def _mistake_candidates(rng, n, mistakes, length, num_edits, forbidden: Set) -> 
     seen: Set = set()
     out, dup = [], 0
     for _ in range(n):
-        pre, hard = mistakes[int(rng.integers(len(mistakes)))]
+        pat = tuple(mistakes[int(rng.integers(len(mistakes)))])
+        pre, hard = pat[0], pat[1]
         h = [int(x) for x in rng.choice(NORMAL_HEIGHTS, size=length)]
         j = int(rng.choice(editable))
         h[j - 1], h[j] = pre, hard
+        if len(pat) == 3:  # 条件D9：直後の高さも埋め込む
+            h[j + 1] = pat[2]
         rest = [p for p in editable if p not in (j - 1, j, j + 1)]
         others = sorted(int(i) for i in rng.choice(rest, size=num_edits - 1, replace=False))
         for pid in others:
@@ -225,7 +228,7 @@ def _mistake_candidates(rng, n, mistakes, length, num_edits, forbidden: Set) -> 
             dup += 1
             continue
         seen.add(t)
-        out.append({"heights": t, "edited_pipe_ids": sorted(others + [j]), "mistake_pattern": [pre, hard]})
+        out.append({"heights": t, "edited_pipe_ids": sorted(others + [j]), "mistake_pattern": list(pat)})
     return out, dup
 
 

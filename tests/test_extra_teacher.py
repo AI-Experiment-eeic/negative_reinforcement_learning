@@ -353,3 +353,18 @@ def test_mistake_patterns_from_flights():
     ok = NS(encounters=[enc(i, "pass") for i in range(20)])
     got = mistake_patterns([course] * 4, [fail_at_edit, fail_after, fail_far, ok])
     assert got == [(130, 240), (130, 240)]
+
+
+def test_mistake_patterns_with_post_and_embedding():
+    import numpy as np
+    from types import SimpleNamespace as NS
+    from flappy_extra.generator import _mistake_candidates
+    from flappy_extra.progress import mistake_patterns
+    course = {"heights": [130] * 5 + [240, 120] + [130] * 13, "edited_pipe_ids": [5]}
+    enc = lambda pid, out: NS(pipe_id=pid, outcome=out)
+    f = NS(encounters=[enc(i, "pass") for i in range(6)] + [enc(6, "bottom")])
+    assert mistake_patterns([course], [f], with_post=True) == [(130, 240, 120)]
+    cands, _ = _mistake_candidates(np.random.default_rng(1), 50, [(130, 240, 120)], 20, 3, set())
+    for c in cands:
+        h = c["heights"]
+        assert any(h[k - 1] == 130 and h[k] == 240 and h[k + 1] == 120 for k in c["edited_pipe_ids"])

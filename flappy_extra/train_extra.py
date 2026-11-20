@@ -79,7 +79,7 @@ CONFIG_MAP = {
     "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
     "fresh.score": ("score",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
-    "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",),
+    "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",), "fresh.mistake_post": ("mistake_post",),
 }
 
 
@@ -119,6 +119,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--teacher-window", type=int, default=1,
                    help="D6：作問AIの学びに使う、直近のラウンドの数（1 は今のラウンドの飛行だけ。D1〜D5 は 1）")
+    p.add_argument("--mistake-post", action="store_true",
+                   help="D9：落ちた形に直後の土管の高さも含める（D7・D8 は直前と難所の2本）")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
@@ -331,7 +333,7 @@ def main(argv=None) -> int:
                 cells = edit_cell_counts(ccourses, flights)
                 teacher["progress"] = progress_table(teacher.get("cells"), cells)
                 teacher["cells"] = cells
-                teacher["mistakes"] = mistake_patterns(ccourses, flights)  # D7：この時点の鳥が実際に落ちた難所の形
+                teacher["mistakes"] = mistake_patterns(ccourses, flights, with_post=a.mistake_post)  # D7：この時点の鳥が実際に落ちた難所の形
                 (run_dir / "teacher" / f"round{r}_progress.json").write_text(json.dumps(
                     {"cells": {f"{k[0]},{k[1]}": v for k, v in cells.items()},
                      "progress": None if teacher["progress"] is None else
