@@ -118,6 +118,7 @@ def generate(
     verify: bool = True,
     score: str = "passed",
     target: float = 0.3,
+    progress: Optional[Dict] = None,
 ) -> Tuple[List[Dict], Dict]:
     """mode="random"（E）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
 
@@ -127,9 +128,13 @@ def generate(
     - "edit"（条件D2・D3）：難所ごとの「そこか直後で落ちる確率」の平均（model.edit_risk。位置で有利不利がない）
     - "target"（条件D4）：難所ごとの落ちる確率が target（例 0.3）に近いほど良い（ちょうどよい難しさ）。
       簡単すぎる難所と難しすぎる難所を避ける。点数は −（|落ちる確率 − target| の平均）
+    - "progress"（条件D5）：難所の形ごとの「前のラウンドからの失敗率の変化の大きさ」（学習の進み具合）の平均。
+      progress（flappy_extra.progress.progress_table の表）が必要
     """
-    if score not in ("passed", "edit", "target"):
-        raise ValueError(f"score は passed・edit・target のどれかです: {score}")
+    if score not in ("passed", "edit", "target", "progress"):
+        raise ValueError(f"score は passed・edit・target・progress のどれかです: {score}")
+    if score == "progress" and mode == "teacher" and progress is None:
+        raise ValueError("score=progress には学習の進み具合の表が必要です")
     if mode not in ("random", "teacher"):
         raise ValueError(f"mode は random か teacher です: {mode}")
     if mode == "teacher" and model is None:
@@ -146,13 +151,16 @@ def generate(
             c.update(predicted_difficulty=r["difficulty"], predicted_passed=r["expected_passed"],
                      predicted_fail=r["fail_prob"], dominant_type=r["dominant_type"],
                      expected_by_type=r["expected_by_type"])
-            if score in ("edit", "target"):
+            if score in ("edit", "target", "progress"):
                 e = model.edit_risk(c["heights"], c["edited_pipe_ids"])
                 c.update(predicted_difficulty=e["edit_difficulty"], dominant_type=e["dominant_type"],
                          expected_by_type=e["expected_by_type"], edit_risks=e["edit_risks"])
                 if score == "target":
                     # 並べ替えに使う値（大きいほど優先）。ちょうどよい難しさに近いほど大きい
                     c["predicted_difficulty"] = -float(np.mean([abs(r - target) for r in e["edit_risks"]]))
+                if score == "progress" and progress is not None:
+                    from flappy_extra.progress import course_progress
+                    c["predicted_difficulty"] = course_progress(progress, c["heights"], c["edited_pipe_ids"])
 
     if mode == "teacher":
         order = _teacher_order(cands, count, min_share)
@@ -220,7 +228,7 @@ def generate_mixed(
     teacher, tstats = (generate("teacher", count=n_teacher, rng=rng_teacher, model=model, forbidden=forbidden,
                                 id_prefix=f"{id_prefix}T", **kw) if n_teacher else ([], {}))
     forb = set(forbidden) | {tuple(c["heights"]) for c in teacher}
-    random_kw = {k: v for k, v in kw.items() if k not in ("candidates_per_course", "min_share", "score")}
+    random_kw = {k: v for k, v in kw.items() if k not in ("candidates_per_course", "min_share", "score", "target", "progress")}
     randoms, rstats = (generate("random", count=n_random, rng=rng_random, model=model, forbidden=forb,
                                 id_prefix=f"{id_prefix}R", **random_kw) if n_random else ([], {}))
     out, it, ir = [], iter(teacher), iter(randoms)

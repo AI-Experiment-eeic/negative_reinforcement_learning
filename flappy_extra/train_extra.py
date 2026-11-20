@@ -62,6 +62,7 @@ from flappy_extra.encounters import fly
 from flappy_extra.fresh import FreshCourseSampler, FreshQueue
 from flappy_extra.generator import generate, generate_mixed, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
+from flappy_extra.progress import edit_cell_counts, progress_table
 
 REPO = Path(__file__).resolve().parents[1]
 CONDITIONS = ("D", "E", "D2")  # E = 毎回新しいランダムな編集コース（旧称 B'）、D2 = 作問AIの改良版
@@ -113,7 +114,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
     p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
-    p.add_argument("--score", choices=["passed", "edit", "target"], default="passed",
+    p.add_argument("--score", choices=["passed", "edit", "target", "progress"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
@@ -222,6 +223,11 @@ def main(argv=None) -> int:
             courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-random/{tag}"),
                                    length=a.length, num_edits=a.num_edits, forbidden=forbidden,
                                    workers=a.workers, id_prefix=f"E{seed}-{tag}")
+        elif a.score == "progress" and teacher.get("progress") is None:
+            # D5 の最初のラウンド（前のラウンドがなく、進み具合が分からない）は、E と同じ作り方で出す
+            courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-{cond.lower()}first/{tag}"),
+                                   length=a.length, num_edits=a.num_edits, forbidden=forbidden,
+                                   workers=a.workers, id_prefix=f"{cond}{seed}-{tag}R")
         elif cond != "D" and a.random_share > 0:
             courses, st = generate_mixed(count=n, random_share=a.random_share,
                                          rng_teacher=purpose_rng(seed, f"extra-gen-{cond.lower()}teacher/{tag}"),
@@ -229,7 +235,8 @@ def main(argv=None) -> int:
                                          model=teacher["model"], forbidden=forbidden, id_prefix=f"{cond}{seed}-{tag}",
                                          length=a.length, num_edits=a.num_edits,
                                          candidates_per_course=a.candidates_per_course, min_share=a.min_share,
-                                         workers=a.workers, score=a.score)
+                                         workers=a.workers, score=a.score, target=a.target,
+                                         progress=teacher.get("progress"))
         else:
             # D（D1）は以前と同じ用途名・接頭辞（再現性のため）。D3 以降は版ごとに分ける
             purpose = "extra-gen-teacher" if cond == "D" else f"extra-gen-{cond.lower()}teacher"
@@ -237,7 +244,7 @@ def main(argv=None) -> int:
                                    model=teacher["model"], length=a.length, num_edits=a.num_edits,
                                    candidates_per_course=a.candidates_per_course, min_share=a.min_share,
                                    forbidden=forbidden, workers=a.workers, id_prefix=f"{cond}{seed}-{tag}",
-                                   score=a.score, target=a.target)
+                                   score=a.score, target=a.target, progress=teacher.get("progress"))
         forbidden.update(tuple(c["heights"]) for c in courses)
         for c in courses:
             fresh_log.write(json.dumps({k: v for k, v in c.items() if k != "verified_actions"},
@@ -311,6 +318,13 @@ def main(argv=None) -> int:
                 fm = FailureModel(feature_version=a.feature_version).fit(X, y)
                 teacher["model"] = fm
                 fm.save(run_dir / "teacher" / f"round{r}.json")
+                cells = edit_cell_counts(ccourses, flights)
+                teacher["progress"] = progress_table(teacher.get("cells"), cells)
+                teacher["cells"] = cells
+                (run_dir / "teacher" / f"round{r}_progress.json").write_text(json.dumps(
+                    {"cells": {f"{k[0]},{k[1]}": v for k, v in cells.items()},
+                     "progress": None if teacher["progress"] is None else
+                     {f"{k[0]},{k[1]}": round(v, 4) for k, v in teacher["progress"].items()}}))
                 cost.append({"kind": "teacher_fit", "round": r, "seconds": round(time.perf_counter() - t0, 2),
                              "flight_steps": int(sum(f.steps for f in flights)),
                              "collect_mean_passed": float(np.mean([f.passed for f in flights])),

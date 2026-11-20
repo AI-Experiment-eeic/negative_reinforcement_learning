@@ -293,3 +293,29 @@ def test_target_score_prefers_moderate_edits():
     rand_risks = [m.edit_risk(c["heights"], c["edited_pipe_ids"])["edit_risks"] for c in cands]
     gap = lambda rs: np.mean([abs(r - 0.3) for r in rs])  # noqa: E731
     assert gap(risks) < gap([r for rr in rand_risks for r in rr])
+
+
+# ------------------------------------------------------------ 条件D5（学習の進み具合）
+def test_progress_table_and_course_score():
+    from flappy_extra.progress import ALL_CELLS, cell_of, course_progress, progress_table, smoothed_rate
+
+    assert cell_of([150, 250], 1) == (4, 2) and cell_of([150, 60], 1) == (0, 0)
+    assert progress_table(None, {}) is None
+    prev = {(4, 2): (8, 10)}  # 大きな下りで下寄り：前は 10 回中 8 回落ちた
+    cur = {(4, 2): (2, 10)}  # 今は 10 回中 2 回 → 上達中
+    t = progress_table(prev, cur)
+    assert set(t) == set(ALL_CELLS)
+    assert abs(t[(4, 2)] - abs(smoothed_rate(2, 10) - smoothed_rate(8, 10))) < 1e-12 and t[(0, 0)] == 0
+    learning = [150] * 5 + [250] + [150] * 14
+    flat = [150] * 5 + [60] + [150] * 14
+    assert course_progress(t, learning, [5]) > course_progress(t, flat, [5])
+
+
+def test_edit_cell_counts_uses_actual_failures():
+    from flappy_extra.progress import edit_cell_counts
+
+    course = {"course_id": "c", "heights": [120, 150, 100, 170, 130] * 4, "edited_pipe_ids": [3]}
+    ok = fly(course["heights"], gap_controller(10), course_id="c")
+    bad = fly(course["heights"], lambda o, i: 0, course_id="c")  # 最初の土管の前で落ちる
+    assert edit_cell_counts([course], [ok]) == {cell: (0, 1) for cell in [(3, 1)]}  # 170−100=+70 は「下り」
+    assert edit_cell_counts([course], [bad]) == {}  # 難所まで来ていない
