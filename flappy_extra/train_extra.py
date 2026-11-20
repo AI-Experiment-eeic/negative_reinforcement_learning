@@ -80,6 +80,7 @@ CONFIG_MAP = {
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
     "fresh.score": ("score",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
     "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",), "fresh.mistake_post": ("mistake_post",),
+    "fresh.adaptive_share": ("adaptive_share",),
 }
 
 
@@ -121,6 +122,9 @@ def parse_args(argv=None) -> argparse.Namespace:
                    help="D6：作問AIの学びに使う、直近のラウンドの数（1 は今のラウンドの飛行だけ。D1〜D5 は 1）")
     p.add_argument("--mistake-post", action="store_true",
                    help="D9：落ちた形に直後の土管の高さも含める（D7・D8 は直前と難所の2本）")
+    p.add_argument("--adaptive-share", action="store_true",
+                   help="D10：調べる飛行（ランダムな新コース）の成績が前のラウンドより上がれば作問AIの割合を+0.1（上限0.7）、"
+                        "下がれば−0.2（下限0.1）にする")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
@@ -219,7 +223,8 @@ def main(argv=None) -> int:
     teacher: Dict[str, Any] = {"model": None}
     cost: List[Dict[str, Any]] = []
     fresh_log = (run_dir / "fresh_courses.jsonl").open("w")
-    state = {"round": 0, "od": 0}
+    state = {"round": 0, "od": 0, "random_share": a.random_share, "prev_collect": None}
+    share_log: List[Dict[str, Any]] = []
 
     def make_batch(n: int, tag: str) -> List[Dict]:
         t0 = time.perf_counter()
@@ -234,8 +239,8 @@ def main(argv=None) -> int:
             courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-{cond.lower()}first/{tag}"),
                                    length=a.length, num_edits=a.num_edits, forbidden=forbidden,
                                    workers=a.workers, id_prefix=f"{cond}{seed}-{tag}R")
-        elif cond != "D" and a.random_share > 0:
-            courses, st = generate_mixed(count=n, random_share=a.random_share,
+        elif cond != "D" and state["random_share"] > 0:
+            courses, st = generate_mixed(count=n, random_share=state["random_share"],
                                          rng_teacher=purpose_rng(seed, f"extra-gen-{cond.lower()}teacher/{tag}"),
                                          rng_random=purpose_rng(seed, f"extra-gen-{cond.lower()}random/{tag}"),
                                          model=teacher["model"], forbidden=forbidden, id_prefix=f"{cond}{seed}-{tag}",
@@ -333,7 +338,16 @@ def main(argv=None) -> int:
                 cells = edit_cell_counts(ccourses, flights)
                 teacher["progress"] = progress_table(teacher.get("cells"), cells)
                 teacher["cells"] = cells
-                teacher["mistakes"] = mistake_patterns(ccourses, flights, with_post=a.mistake_post)  # D7：この時点の鳥が実際に落ちた難所の形
+                teacher["mistakes"] = mistake_patterns(ccourses, flights, with_post=a.mistake_post)
+                collect_mean = float(np.mean([f.passed for f in flights]))
+                if a.adaptive_share and state["prev_collect"] is not None:
+                    tshare = 1.0 - state["random_share"]
+                    tshare = min(0.7, tshare + 0.1) if collect_mean >= state["prev_collect"] else max(0.1, tshare - 0.2)
+                    state["random_share"] = round(1.0 - tshare, 4)
+                state["prev_collect"] = collect_mean
+                share_log.append({"round": r, "collect_mean_passed": round(collect_mean, 3),
+                                  "teacher_share": round(1.0 - state["random_share"], 4)})
+                record["teacher_share"] = share_log  # D7：この時点の鳥が実際に落ちた難所の形
                 (run_dir / "teacher" / f"round{r}_progress.json").write_text(json.dumps(
                     {"cells": {f"{k[0]},{k[1]}": v for k, v in cells.items()},
                      "progress": None if teacher["progress"] is None else
