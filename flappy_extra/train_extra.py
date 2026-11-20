@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import csv
 import json
 import socket
@@ -64,6 +65,7 @@ from flappy_extra.model import FailureModel, encounters_to_xy
 
 REPO = Path(__file__).resolve().parents[1]
 CONDITIONS = ("D", "E", "D2")  # E = 毎回新しいランダムな編集コース（旧称 B'）、D2 = 作問AIの改良版
+CONDITION_PATTERN = r"^(E|D[0-9]*)$"  # D3, D4, ... も受け付ける（改良のループ用）
 CATEGORIES = ("trial", "pilot", "main")
 # 設定ファイルのキー -> 引数名
 CONFIG_MAP = {
@@ -98,7 +100,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--config", help="設定ファイル（本番は flappy_extra/configs/de_main_v1.json）")
     p.add_argument("--category", choices=CATEGORIES, default="trial")
     p.add_argument("--checkpoint-every", type=int, default=0, help="途中モデルを保存する間隔（0 は保存しない）")
-    p.add_argument("--condition", choices=CONDITIONS, required=True)
+    p.add_argument("--condition", required=True, help="D・E・D2・D3 …（作問AIの版は D<番号>）")
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--base-run", required=True)
     p.add_argument("--base-category", default="pilot", help="分岐元の区分（試作では予備実験のモデル）")
@@ -162,6 +164,8 @@ def eval_mean(policy, courses) -> Dict[str, float]:
 def main(argv=None) -> int:
     a = parse_args(argv)
     seed, cond = a.seed, a.condition
+    if not re.match(CONDITION_PATTERN, cond):
+        raise ValueError(f"条件は D・E・D2・D3 … のどれかです: {cond!r}")
     if a.category == "main":
         if not a.cfg:
             raise ValueError("本番（main）は設定ファイル（--config）で実行してください")
@@ -216,19 +220,22 @@ def main(argv=None) -> int:
             courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-random/{tag}"),
                                    length=a.length, num_edits=a.num_edits, forbidden=forbidden,
                                    workers=a.workers, id_prefix=f"E{seed}-{tag}")
-        elif cond == "D2":
+        elif cond != "D" and a.random_share > 0:
             courses, st = generate_mixed(count=n, random_share=a.random_share,
-                                         rng_teacher=purpose_rng(seed, f"extra-gen-d2teacher/{tag}"),
-                                         rng_random=purpose_rng(seed, f"extra-gen-d2random/{tag}"),
-                                         model=teacher["model"], forbidden=forbidden, id_prefix=f"D2{seed}-{tag}",
+                                         rng_teacher=purpose_rng(seed, f"extra-gen-{cond.lower()}teacher/{tag}"),
+                                         rng_random=purpose_rng(seed, f"extra-gen-{cond.lower()}random/{tag}"),
+                                         model=teacher["model"], forbidden=forbidden, id_prefix=f"{cond}{seed}-{tag}",
                                          length=a.length, num_edits=a.num_edits,
                                          candidates_per_course=a.candidates_per_course, min_share=a.min_share,
                                          workers=a.workers, score=a.score)
         else:
-            courses, st = generate("teacher", count=n, rng=purpose_rng(seed, f"extra-gen-teacher/{tag}"),
+            # D（D1）は以前と同じ用途名・接頭辞（再現性のため）。D3 以降は版ごとに分ける
+            purpose = "extra-gen-teacher" if cond == "D" else f"extra-gen-{cond.lower()}teacher"
+            courses, st = generate("teacher", count=n, rng=purpose_rng(seed, f"{purpose}/{tag}"),
                                    model=teacher["model"], length=a.length, num_edits=a.num_edits,
                                    candidates_per_course=a.candidates_per_course, min_share=a.min_share,
-                                   forbidden=forbidden, workers=a.workers, id_prefix=f"D{seed}-{tag}")
+                                   forbidden=forbidden, workers=a.workers, id_prefix=f"{cond}{seed}-{tag}",
+                                   score=a.score)
         forbidden.update(tuple(c["heights"]) for c in courses)
         for c in courses:
             fresh_log.write(json.dumps({k: v for k, v in c.items() if k != "verified_actions"},
@@ -289,7 +296,7 @@ def main(argv=None) -> int:
         n_rounds = -(-a.total_steps // a.round_steps)
         for r in range(n_rounds):
             state["round"], state["od"] = r, 0
-            if cond in ("D", "D2"):
+            if cond != "E":
                 t0 = time.perf_counter()
                 ccourses, _ = generate("random", count=a.collect, rng=purpose_rng(seed, f"extra-collect/r{r}"),
                                        length=a.length, num_edits=a.num_edits, forbidden=forbidden, verify=False,
