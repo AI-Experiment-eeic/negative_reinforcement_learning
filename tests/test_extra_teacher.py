@@ -432,3 +432,10 @@ def test_d13_config_stops_teacher_for_last_rounds():
     cfg = json.load(open("flappy_extra/configs/d13_main_v1.json"))
     assert a.teacher_until_round == 7 and a.score == "mistake" and a.random_share == 0.5
     assert cfg["total_steps"] // cfg["fresh"]["round_steps"] - a.teacher_until_round == 3  # 最後の30万ステップ
+
+
+def test_d14_config_uses_three_rounds_of_mistakes():
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/d14_main_v1.json", "--condition", "D14", "--seed", "0",
+                    "--base-run", "x"])
+    assert a.mistake_window == 3 and a.score == "mistake" and a.collect == 300 and a.random_share == 0.5

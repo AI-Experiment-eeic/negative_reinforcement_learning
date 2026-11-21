@@ -1,0 +1,49 @@
+{
+  "config_id": "d14-main-v1",
+  "description": "条件D14（改良のループ12回目、2026-11-21）。D7・D8 は今のラウンドの調べる飛行だけから落ちた形を集め、その中から一様に選んだ。1回だけ偶然落ちた形と、何度も落ちる形が同じ扱いになる。D14 は直近3ラウンド分の落ちた形を合わせて選ぶ（続けて落ちる形ほど多く入り、選ばれやすい）。調べる飛行は300本（D8 と同じ）、出題の半分は E と同じ作り方のランダム（D7 と同じ）。追加学習量・並列環境・PPO・学習曲線は Bの branch_main_v1 と同じ。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "branch",
+  "conditions": [
+    "D14"
+  ],
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "base_category": "main",
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "n_envs": 4,
+  "torch_threads": 1,
+  "pool_prob": 0.5,
+  "course": {
+    "length": 20,
+    "num_edits": 3,
+    "pipe_gap": 100,
+    "max_episode_steps": 5000
+  },
+  "fresh": {
+    "round_steps": 100000,
+    "round_courses": 120,
+    "refill_size": 40,
+    "collect": 300,
+    "candidates_per_course": 3,
+    "min_share": 0.1,
+    "score": "mistake",
+    "feature_version": "v2",
+    "random_share": 0.5,
+    "teacher_window": 1,
+    "mistake_window": 3
+  },
+  "curve_set": "data/courses/M.json",
+  "eval_sets": [
+    "data/courses/P2-test.json",
+    "data/courses/M.json",
+    "data/courses/P1.json"
+  ],
+  "workers": 1
+}

@@ -79,7 +79,7 @@ CONFIG_MAP = {
     "fresh.round_steps": ("round_steps",), "fresh.round_courses": ("round_courses",),
     "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
-    "fresh.score": ("score",), "fresh.teacher_until_round": ("teacher_until_round",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
+    "fresh.score": ("score",), "fresh.teacher_until_round": ("teacher_until_round",), "fresh.mistake_window": ("mistake_window",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
     "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",), "fresh.mistake_post": ("mistake_post",),
     "fresh.adaptive_share": ("adaptive_share",),
     "fresh.retry_failed": ("retry_failed",),
@@ -129,6 +129,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "下がれば−0.2（下限0.1）にする")
     p.add_argument("--retry-failed", type=int, default=0,
                    help="D11：新しいコースで落ちたら、そのコースをすぐもう一度出す回数の上限（0 は解き直しなし）")
+    p.add_argument("--mistake-window", type=int, default=1,
+                   help="D14：落ちた形を集める直近のラウンドの数（1 は今のラウンドだけ。何度も落ちる形ほど多く選ばれる）")
     p.add_argument("--teacher-until-round", type=int, default=-1,
                    help="D13：このラウンド番号以降は作問AIを止め、新しいコースをすべて E と同じ作り方にする（-1 は止めない）")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
@@ -362,7 +364,10 @@ def main(argv=None) -> int:
                 cells = edit_cell_counts(ccourses, flights)
                 teacher["progress"] = progress_table(teacher.get("cells"), cells)
                 teacher["cells"] = cells
-                teacher["mistakes"] = mistake_patterns(ccourses, flights, with_post=a.mistake_post)
+                # D14：直近 mistake_window ラウンドの落ちた形を合わせる（続けて落ちる形ほど多く入り、選ばれやすい）
+                teacher.setdefault("mistake_hist", []).append(mistake_patterns(ccourses, flights, with_post=a.mistake_post))
+                teacher["mistake_hist"] = teacher["mistake_hist"][-a.mistake_window:]
+                teacher["mistakes"] = [m for ms in teacher["mistake_hist"] for m in ms]
                 collect_mean = float(np.mean([f.passed for f in flights]))
                 if a.adaptive_share and state["prev_collect"] is not None:
                     tshare = 1.0 - state["random_share"]
