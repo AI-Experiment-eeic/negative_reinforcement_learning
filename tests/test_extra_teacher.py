@@ -457,3 +457,10 @@ def test_d15_config():
     a = parse_args(["--config", "flappy_extra/configs/d15_main_v1.json", "--condition", "D15", "--seed", "0",
                     "--base-run", "x"])
     assert a.soften == 0.5 and a.mistake_window == 3 and a.score == "mistake"
+
+
+def test_d16_config():
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/d16_main_v1.json", "--condition", "D16", "--seed", "0",
+                    "--base-run", "x"])
+    assert a.random_share == 0.3 and a.mistake_window == 3 and a.collect == 300 and a.soften == 0.0
