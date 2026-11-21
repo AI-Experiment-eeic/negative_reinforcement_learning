@@ -521,3 +521,10 @@ def test_d18_config():
     a = parse_args(["--config", "flappy_extra/configs/d18_main_v1.json", "--condition", "D18", "--seed", "0",
                     "--base-run", "x"])
     assert a.score == "deficit" and a.random_share == 0.0 and a.collect == 0 and a.cell_prob_samples == 50000
+
+
+def test_d19_config():
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/d19_main_v1.json", "--condition", "D19", "--seed", "0",
+                    "--base-run", "x"])
+    assert a.score == "mistake" and a.random_share == 0.75 and a.collect == 150
