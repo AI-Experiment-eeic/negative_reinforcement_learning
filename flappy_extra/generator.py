@@ -123,6 +123,7 @@ def generate(
     scorer=None,
     soften: float = 0.0,
     seen_cells: Optional[Dict[Tuple[int, int], int]] = None,
+    cell_probs: Optional[Dict[Tuple[int, int], float]] = None,
 ) -> Tuple[List[Dict], Dict]:
     """mode="random"（E）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
 
@@ -140,17 +141,19 @@ def generate(
     - "potential"（条件D12）：作問AIの予測は使わない。候補を今の鳥で1回飛ばし、学びしろ
       （正の GAE の平均、flappy_extra.potential）が大きい順に採用する。scorer（高さ→点数の dict）が必要
     """
-    if score not in ("passed", "edit", "target", "progress", "mistake", "potential", "novelty"):
-        raise ValueError(f"score は passed・edit・target・progress・mistake・potential・novelty のどれかです: {score}")
-    if score == "novelty" and mode == "teacher" and seen_cells is None:
-        raise ValueError("score=novelty にはこれまでに練習した難所の形の数（seen_cells）が必要です")
+    if score not in ("passed", "edit", "target", "progress", "mistake", "potential", "novelty", "deficit"):
+        raise ValueError(f"score は passed・edit・target・progress・mistake・potential・novelty・deficit のどれかです: {score}")
+    if score in ("novelty", "deficit") and mode == "teacher" and seen_cells is None:
+        raise ValueError(f"score={score} にはこれまでに練習した難所の形の数（seen_cells）が必要です")
+    if score == "deficit" and mode == "teacher" and cell_probs is None:
+        raise ValueError("score=deficit には E の作り方での難所の形の割合（cell_probs）が必要です")
     if score == "potential" and mode == "teacher" and scorer is None:
         raise ValueError("score=potential には鳥で飛ばす scorer が必要です")
     if score == "progress" and mode == "teacher" and progress is None:
         raise ValueError("score=progress には学習の進み具合の表が必要です")
     if mode not in ("random", "teacher"):
         raise ValueError(f"mode は random か teacher です: {mode}")
-    if mode == "teacher" and model is None and score not in ("potential", "novelty"):
+    if mode == "teacher" and model is None and score not in ("potential", "novelty", "deficit"):
         raise ValueError("teacher には作問AIのモデルが必要です")
     forbidden = forbidden or set()
     n_cand = count * candidates_per_course if mode == "teacher" else count * 3
@@ -164,6 +167,10 @@ def generate(
     if mode == "teacher" and score == "novelty":
         for c in cands:
             c["predicted_difficulty"] = novelty_score(c["heights"], c["edited_pipe_ids"], seen_cells)
+    elif mode == "teacher" and score == "deficit":
+        total = sum(seen_cells.values())
+        for c in cands:
+            c["predicted_difficulty"] = deficit_score(c["heights"], c["edited_pipe_ids"], seen_cells, cell_probs, total)
     elif mode == "teacher" and score == "potential":
         for c in cands:
             r = scorer(c["heights"])
@@ -187,6 +194,8 @@ def generate(
 
     if mode == "teacher" and score == "mistake":
         order = cands  # 落ちた形はすでに鳥の実際の失敗から選んでいるので、並べ替えない
+    elif mode == "teacher" and score == "deficit":
+        order = _deficit_order(cands, seen_cells, cell_probs)
     elif mode == "teacher" and score in ("potential", "novelty"):
         order = sorted(cands, key=lambda c: -c["predicted_difficulty"])  # 学びしろの大きい順（同点は作った順）
     elif mode == "teacher":
@@ -214,7 +223,7 @@ def generate(
         stats["mistake_patterns_available"] = len(mistakes or [])
         stats["from_mistakes"] = sum("mistake_pattern" in c for c in accepted)
         stats["softened"] = sum(bool(c.get("softened")) for c in accepted)
-    if score == "novelty" and mode == "teacher":
+    if score in ("novelty", "deficit") and mode == "teacher":
         stats["mean_novelty_chosen"] = float(np.mean([c["predicted_difficulty"] for c in accepted]))
         stats["mean_novelty_candidates"] = float(np.mean([c["predicted_difficulty"] for c in cands]))
         stats["seen_cell_kinds"] = len(seen_cells)
@@ -223,7 +232,7 @@ def generate(
         stats["mean_potential_candidates"] = float(np.mean([c["predicted_difficulty"] for c in cands]))
         stats["mean_flown_passed_chosen"] = float(np.mean([c["flown_passed"] for c in accepted]))
         stats["mean_flown_passed_candidates"] = float(np.mean([c["flown_passed"] for c in cands]))
-    if model is not None and score not in ("mistake", "potential", "novelty"):
+    if model is not None and score not in ("mistake", "potential", "novelty", "deficit"):
         stats["mean_predicted_passed"] = float(np.mean([c["predicted_passed"] for c in accepted]))
         stats["mean_predicted_fail"] = float(np.mean([c["predicted_fail"] for c in accepted]))
         stats["dominant_type_counts"] = {t: sum(c["dominant_type"] == t for c in accepted) for t in FAILURE_TYPES}
@@ -239,6 +248,45 @@ def novelty_score(heights, edited_pipe_ids, seen_cells: Dict[Tuple[int, int], in
     """条件D17：これまでに練習した回数が少ない難所の形ほど大きい点数（1/√(1+回数) の平均）。"""
     cells = edit_cells(heights, edited_pipe_ids)
     return float(np.mean([1.0 / np.sqrt(1.0 + seen_cells.get(c, 0)) for c in cells])) if cells else 0.0
+
+
+def cell_distribution(rng: np.random.Generator, n: int, length: int = 20, num_edits: int = 3) -> Dict[Tuple[int, int], float]:
+    """条件D18：E と同じ作り方のコースを n 本作り（確認なし）、難所の形（直前, 難所）ごとの割合を数える。"""
+    cands, _ = _candidates(rng, n, length, num_edits, set())
+    counts: Dict[Tuple[int, int], int] = {}
+    for c in cands:
+        for cell in edit_cells(c["heights"], c["edited_pipe_ids"]):
+            counts[cell] = counts.get(cell, 0) + 1
+    tot = sum(counts.values())
+    return {k: v / tot for k, v in counts.items()}
+
+
+def deficit_score(heights, edited_pipe_ids, seen_cells: Dict[Tuple[int, int], int],
+                  cell_probs: Dict[Tuple[int, int], float], total: int) -> float:
+    """条件D18：E の作り方での割合から見て、まだ足りない回数（期待回数 − 実際の回数）の平均。
+
+    難所の形の割合を E と同じに保ったまま、出題の偏り（偶然の多い・少ない）だけをならす。
+    """
+    cells = edit_cells(heights, edited_pipe_ids)
+    n = total + len(cells)
+    return float(np.mean([cell_probs.get(c, 0.0) * n - seen_cells.get(c, 0) for c in cells])) if cells else 0.0
+
+
+def _deficit_order(cands: List[Dict], seen_cells, cell_probs) -> List[Dict]:
+    """条件D18：1本選ぶごとに回数を足しながら、足りない回数の平均が最も大きい候補を順に選ぶ（同じ回の中でも偏らない）。"""
+    counts = dict(seen_cells)
+    total = sum(counts.values())
+    rest, order = list(cands), []
+    while rest:
+        best = max(range(len(rest)), key=lambda i: (deficit_score(rest[i]["heights"], rest[i]["edited_pipe_ids"],
+                                                                  counts, cell_probs, total), -i))
+        c = rest.pop(best)
+        c["predicted_difficulty"] = deficit_score(c["heights"], c["edited_pipe_ids"], counts, cell_probs, total)
+        order.append(c)
+        for cell in edit_cells(c["heights"], c["edited_pipe_ids"]):
+            counts[cell] = counts.get(cell, 0) + 1
+            total += 1
+    return order
 
 
 def soften_height(pre: int, hard: int, step: int = 20, steep: int = DEFAULT_STEEP_THRESHOLD) -> int:
@@ -323,7 +371,7 @@ def generate_mixed(
                                 id_prefix=f"{id_prefix}T", **kw) if n_teacher else ([], {}))
     forb = set(forbidden) | {tuple(c["heights"]) for c in teacher}
     random_kw = {k: v for k, v in kw.items()
-                 if k not in ("candidates_per_course", "min_share", "score", "target", "progress", "mistakes", "scorer", "soften", "seen_cells")}
+                 if k not in ("candidates_per_course", "min_share", "score", "target", "progress", "mistakes", "scorer", "soften", "seen_cells", "cell_probs")}
     randoms, rstats = (generate("random", count=n_random, rng=rng_random, model=model, forbidden=forb,
                                 id_prefix=f"{id_prefix}R", **random_kw) if n_random else ([], {}))
     out, it, ir = [], iter(teacher), iter(randoms)

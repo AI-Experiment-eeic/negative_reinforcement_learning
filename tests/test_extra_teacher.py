@@ -483,3 +483,41 @@ def test_novelty_prefers_rarely_practiced_edit_shapes():
     out2, _ = generate("teacher", count=5, rng=purpose_rng(0, "t-nov"), score="novelty", seen_cells=seen,
                        candidates_per_course=3, verify=False)
     assert all(common not in edit_cells(c["heights"], c["edited_pipe_ids"]) for c in out2)
+
+
+def test_deficit_keeps_e_distribution_and_evens_out_counts():
+    from flappy_extra.generator import cell_distribution, deficit_score, edit_cells
+    probs = cell_distribution(purpose_rng(0, "t-cp"), 2000)
+    assert sum(probs.values()) == pytest.approx(1.0)
+    h = [150] * 20
+    h[5], h[10], h[15] = 50, 250, 60
+    ids = [5, 10, 15]
+    cp = {(150, 50): 0.5, (150, 250): 0.25, (150, 60): 0.25}
+    # まだ何も出していなければ、期待回数（割合×3）の平均
+    assert deficit_score(h, ids, {}, cp, 0) == pytest.approx((1.5 + 0.75 + 0.75) / 3)
+    # 出しすぎた形があると点数が下がる
+    assert deficit_score(h, ids, {(150, 50): 10}, cp, 10) < deficit_score(h, ids, {}, cp, 10)
+    # 出題を重ねると、形ごとの回数が E の割合に近づく（ランダムより偏りが小さい）
+    seen, rng = {}, purpose_rng(0, "t-def")
+    for _ in range(20):
+        out, _ = generate("teacher", count=10, rng=rng, score="deficit", seen_cells=seen, cell_probs=probs,
+                          candidates_per_course=3, verify=False)
+        for c in out:
+            for cell in edit_cells(c["heights"], c["edited_pipe_ids"]):
+                seen[cell] = seen.get(cell, 0) + 1
+    tot = sum(seen.values())
+    err_def = sum(abs(seen.get(k, 0) - p * tot) for k, p in probs.items())
+    rnd, _ = generate("random", count=200, rng=purpose_rng(0, "t-defr"), verify=False)
+    cnt = {}
+    for c in rnd:
+        for cell in edit_cells(c["heights"], c["edited_pipe_ids"]):
+            cnt[cell] = cnt.get(cell, 0) + 1
+    err_rnd = sum(abs(cnt.get(k, 0) - p * tot) for k, p in probs.items())
+    assert err_def < err_rnd
+
+
+def test_d18_config():
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/d18_main_v1.json", "--condition", "D18", "--seed", "0",
+                    "--base-run", "x"])
+    assert a.score == "deficit" and a.random_share == 0.0 and a.collect == 0 and a.cell_prob_samples == 50000

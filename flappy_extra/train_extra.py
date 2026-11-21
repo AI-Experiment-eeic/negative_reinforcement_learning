@@ -60,7 +60,7 @@ from flappy_exp.train_branch import load_base_run, sha256_file, sha256_tensors
 
 from flappy_extra.encounters import fly
 from flappy_extra.fresh import FreshCourseSampler, FreshQueue, RetryOnFailEnv
-from flappy_extra.generator import edit_cells, generate, generate_mixed, load_forbidden
+from flappy_extra.generator import cell_distribution, edit_cells, generate, generate_mixed, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
 from flappy_extra.potential import make_scorer
 from flappy_extra.progress import edit_cell_counts, mistake_patterns, progress_table
@@ -83,6 +83,7 @@ CONFIG_MAP = {
     "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",), "fresh.mistake_post": ("mistake_post",),
     "fresh.adaptive_share": ("adaptive_share",),
     "fresh.retry_failed": ("retry_failed",),
+    "fresh.cell_prob_samples": ("cell_prob_samples",),
 }
 
 
@@ -117,7 +118,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
     p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
-    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential", "novelty"], default="passed",
+    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential", "novelty", "deficit"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--teacher-window", type=int, default=1,
@@ -135,6 +136,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                    help="D14：落ちた形を集める直近のラウンドの数（1 は今のラウンドだけ。何度も落ちる形ほど多く選ばれる）")
     p.add_argument("--teacher-until-round", type=int, default=-1,
                    help="D13：このラウンド番号以降は作問AIを止め、新しいコースをすべて E と同じ作り方にする（-1 は止めない）")
+    p.add_argument("--cell-prob-samples", type=int, default=50000,
+                   help="D18：E の作り方での難所の形の割合を数えるために作るコースの本数")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
@@ -264,7 +267,8 @@ def main(argv=None) -> int:
                                          workers=a.workers, score=a.score, target=a.target,
                                          progress=teacher.get("progress"), mistakes=teacher.get("mistakes"),
                                          scorer=teacher.get("scorer"), soften=a.soften,
-                                         seen_cells=teacher.get("seen_cells"))
+                                         seen_cells=teacher.get("seen_cells"),
+                                         cell_probs=teacher.get("cell_probs"))
         else:
             # D（D1）は以前と同じ用途名・接頭辞（再現性のため）。D3 以降は版ごとに分ける
             purpose = "extra-gen-teacher" if cond == "D" else f"extra-gen-{cond.lower()}teacher"
@@ -273,10 +277,11 @@ def main(argv=None) -> int:
                                    candidates_per_course=a.candidates_per_course, min_share=a.min_share,
                                    forbidden=forbidden, workers=a.workers, id_prefix=f"{cond}{seed}-{tag}",
                                    score=a.score, target=a.target, progress=teacher.get("progress"),
-                                   mistakes=teacher.get("mistakes"))
+                                   mistakes=teacher.get("mistakes"),
+                                   seen_cells=teacher.get("seen_cells"), cell_probs=teacher.get("cell_probs"))
         forbidden.update(tuple(c["heights"]) for c in courses)
-        if a.score == "novelty":
-            # D17：出題した（練習に回した）コースの難所の形を数える。次の出題では少ない形を優先する
+        if a.score in ("novelty", "deficit"):
+            # D17・D18：出題した（練習に回した）コースの難所の形を数える。次の出題では少ない形を優先する
             for c in courses:
                 for cell in edit_cells(c["heights"], c["edited_pipe_ids"]):
                     teacher["seen_cells"][cell] = teacher["seen_cells"].get(cell, 0) + 1
@@ -349,6 +354,13 @@ def main(argv=None) -> int:
                 record["teacher_share"] = share_log
             if a.score == "novelty":
                 teacher.setdefault("seen_cells", {})  # D17：調べる飛行はしない
+            elif a.score == "deficit":
+                # D18：調べる飛行はしない。E の作り方での難所の形の割合を最初に1回だけ数える
+                teacher.setdefault("seen_cells", {})
+                if "cell_probs" not in teacher:
+                    teacher["cell_probs"] = cell_distribution(purpose_rng(seed, f"extra-cellprob-{cond.lower()}"),
+                                                              a.cell_prob_samples, a.length, a.num_edits)
+                    record["cell_prob_kinds"] = len(teacher["cell_probs"])
             elif a.score == "potential":
                 # D12：調べる飛行はしない。候補はその場で今の鳥（学習中のモデル、重みは変えない）で飛ばして点数をつける
                 teacher["scorer"] = make_scorer(model)
