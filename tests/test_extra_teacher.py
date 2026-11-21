@@ -587,3 +587,13 @@ def test_d22_tilt_moves_probability_toward_failing_shapes():
     assert out[(150, 250)] > 0.5 > out[(150, 50)]
     same, _ = tilt_cell_probs(base, fails, 0.0)
     assert same == pytest.approx(base)
+
+
+def test_e3_config():
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/e3_main_v1.json", "--condition", "E3", "--seed", "0",
+                    "--base-run", "x"])
+    a2 = parse_args(["--config", "flappy_extra/configs/e2_main_v1.json", "--condition", "E2", "--seed", "0",
+                     "--base-run", "x"])
+    assert {k: v for k, v in vars(a).items() if k not in ("config", "condition", "cfg")} == \
+        {k: v for k, v in vars(a2).items() if k not in ("config", "condition", "cfg")}
