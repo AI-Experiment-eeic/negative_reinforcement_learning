@@ -79,7 +79,7 @@ CONFIG_MAP = {
     "fresh.round_steps": ("round_steps",), "fresh.round_courses": ("round_courses",),
     "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
-    "fresh.score": ("score",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
+    "fresh.score": ("score",), "fresh.teacher_until_round": ("teacher_until_round",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
     "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",), "fresh.mistake_post": ("mistake_post",),
     "fresh.adaptive_share": ("adaptive_share",),
     "fresh.retry_failed": ("retry_failed",),
@@ -129,6 +129,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "下がれば−0.2（下限0.1）にする")
     p.add_argument("--retry-failed", type=int, default=0,
                    help="D11：新しいコースで落ちたら、そのコースをすぐもう一度出す回数の上限（0 は解き直しなし）")
+    p.add_argument("--teacher-until-round", type=int, default=-1,
+                   help="D13：このラウンド番号以降は作問AIを止め、新しいコースをすべて E と同じ作り方にする（-1 は止めない）")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
@@ -329,11 +331,17 @@ def main(argv=None) -> int:
         n_rounds = -(-a.total_steps // a.round_steps)
         for r in range(n_rounds):
             state["round"], state["od"] = r, 0
+            teacher_off = 0 <= a.teacher_until_round <= r
+            if teacher_off:
+                # D13：最後の区間は E と同じ出題（作問AI分 0）。調べる飛行もしない
+                state["random_share"] = 1.0
+                share_log.append({"round": r, "teacher_share": 0.0, "teacher_off": True})
+                record["teacher_share"] = share_log
             if a.score == "potential":
                 # D12：調べる飛行はしない。候補はその場で今の鳥（学習中のモデル、重みは変えない）で飛ばして点数をつける
                 teacher["scorer"] = make_scorer(model)
                 teacher.setdefault("model", None)
-            elif not cond.startswith("E") and a.score != "random":
+            elif not cond.startswith("E") and a.score != "random" and not teacher_off:
                 t0 = time.perf_counter()
                 ccourses, _ = generate("random", count=a.collect, rng=purpose_rng(seed, f"extra-collect/r{r}"),
                                        length=a.length, num_edits=a.num_edits, forbidden=forbidden, verify=False,

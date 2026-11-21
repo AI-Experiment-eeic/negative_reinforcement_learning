@@ -422,3 +422,13 @@ def test_course_potential_runs_with_real_ppo():
     r1 = course_potential(model, h)
     r2 = course_potential(model, h)
     assert r1 == r2 and r1["potential"] >= 0.0 and r1["steps"] > 0 and 0 <= r1["passed"] <= 20
+
+
+def test_d13_config_stops_teacher_for_last_rounds():
+    import json
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/d13_main_v1.json", "--condition", "D13", "--seed", "0",
+                    "--base-run", "x"])
+    cfg = json.load(open("flappy_extra/configs/d13_main_v1.json"))
+    assert a.teacher_until_round == 7 and a.score == "mistake" and a.random_share == 0.5
+    assert cfg["total_steps"] // cfg["fresh"]["round_steps"] - a.teacher_until_round == 3  # 最後の30万ステップ
