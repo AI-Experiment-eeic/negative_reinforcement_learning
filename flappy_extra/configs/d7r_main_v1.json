@@ -1,0 +1,48 @@
+{
+  "config_id": "d7r-main-v1",
+  "description": "条件D7 の再現 D7R（2026-11-22）。D7 と同じ設定で、新しいコースの乱数（用途名は条件名から作る）だけを変える。E・E2・E3 の平均と比べると D7 の平均が最も高かった（+2.50）ので、それが偶然でないかを同じ作り方のやり直しで確かめる。調べる飛行のコースは D7 と同じ。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "branch",
+  "conditions": [
+    "D7R"
+  ],
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "base_category": "main",
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "n_envs": 4,
+  "torch_threads": 1,
+  "pool_prob": 0.5,
+  "course": {
+    "length": 20,
+    "num_edits": 3,
+    "pipe_gap": 100,
+    "max_episode_steps": 5000
+  },
+  "fresh": {
+    "round_steps": 100000,
+    "round_courses": 120,
+    "refill_size": 40,
+    "collect": 150,
+    "candidates_per_course": 3,
+    "min_share": 0.1,
+    "score": "mistake",
+    "feature_version": "v2",
+    "random_share": 0.5,
+    "teacher_window": 1
+  },
+  "curve_set": "data/courses/M.json",
+  "eval_sets": [
+    "data/courses/P2-test.json",
+    "data/courses/M.json",
+    "data/courses/P1.json"
+  ],
+  "workers": 1
+}
