@@ -120,6 +120,7 @@ def generate(
     target: float = 0.3,
     progress: Optional[Dict] = None,
     mistakes: Optional[Sequence[Tuple[int, int]]] = None,
+    scorer=None,
 ) -> Tuple[List[Dict], Dict]:
     """mode="random"（E）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
 
@@ -134,14 +135,18 @@ def generate(
     - "mistake"（条件D7）：作問AIの予測は使わない。鳥が実際に落ちた難所の形（直前の高さ, 難所の高さ）を
       mistakes から1つ選び、新しいコースのランダムな位置に埋め込む。残りの難所は編集の規則どおりランダム。
       落ちた形がまだない（mistakes が空）ときは、ランダムな候補を使う
+    - "potential"（条件D12）：作問AIの予測は使わない。候補を今の鳥で1回飛ばし、学びしろ
+      （正の GAE の平均、flappy_extra.potential）が大きい順に採用する。scorer（高さ→点数の dict）が必要
     """
-    if score not in ("passed", "edit", "target", "progress", "mistake"):
-        raise ValueError(f"score は passed・edit・target・progress・mistake のどれかです: {score}")
+    if score not in ("passed", "edit", "target", "progress", "mistake", "potential"):
+        raise ValueError(f"score は passed・edit・target・progress・mistake・potential のどれかです: {score}")
+    if score == "potential" and mode == "teacher" and scorer is None:
+        raise ValueError("score=potential には鳥で飛ばす scorer が必要です")
     if score == "progress" and mode == "teacher" and progress is None:
         raise ValueError("score=progress には学習の進み具合の表が必要です")
     if mode not in ("random", "teacher"):
         raise ValueError(f"mode は random か teacher です: {mode}")
-    if mode == "teacher" and model is None:
+    if mode == "teacher" and model is None and score != "potential":
         raise ValueError("teacher には作問AIのモデルが必要です")
     forbidden = forbidden or set()
     n_cand = count * candidates_per_course if mode == "teacher" else count * 3
@@ -152,7 +157,11 @@ def generate(
     stats = {"mode": mode, "requested": count, "candidates": len(cands), "duplicates_skipped": dup,
              "verified": 0, "rejected": 0}
 
-    if model is not None and score != "mistake":
+    if mode == "teacher" and score == "potential":
+        for c in cands:
+            r = scorer(c["heights"])
+            c.update(predicted_difficulty=r["potential"], flown_passed=r["passed"])
+    elif model is not None and score != "mistake":
         for c in cands:
             r = model.course_risk(c["heights"])
             c.update(predicted_difficulty=r["difficulty"], predicted_passed=r["expected_passed"],
@@ -171,6 +180,8 @@ def generate(
 
     if mode == "teacher" and score == "mistake":
         order = cands  # 落ちた形はすでに鳥の実際の失敗から選んでいるので、並べ替えない
+    elif mode == "teacher" and score == "potential":
+        order = sorted(cands, key=lambda c: -c["predicted_difficulty"])  # 学びしろの大きい順（同点は作った順）
     elif mode == "teacher":
         order = _teacher_order(cands, count, min_share)
     else:
@@ -195,7 +206,12 @@ def generate(
     if score == "mistake":
         stats["mistake_patterns_available"] = len(mistakes or [])
         stats["from_mistakes"] = sum("mistake_pattern" in c for c in accepted)
-    if model is not None and score != "mistake":
+    if score == "potential" and mode == "teacher":
+        stats["mean_potential_chosen"] = float(np.mean([c["predicted_difficulty"] for c in accepted]))
+        stats["mean_potential_candidates"] = float(np.mean([c["predicted_difficulty"] for c in cands]))
+        stats["mean_flown_passed_chosen"] = float(np.mean([c["flown_passed"] for c in accepted]))
+        stats["mean_flown_passed_candidates"] = float(np.mean([c["flown_passed"] for c in cands]))
+    if model is not None and score not in ("mistake", "potential"):
         stats["mean_predicted_passed"] = float(np.mean([c["predicted_passed"] for c in accepted]))
         stats["mean_predicted_fail"] = float(np.mean([c["predicted_fail"] for c in accepted]))
         stats["dominant_type_counts"] = {t: sum(c["dominant_type"] == t for c in accepted) for t in FAILURE_TYPES}
@@ -271,7 +287,7 @@ def generate_mixed(
                                 id_prefix=f"{id_prefix}T", **kw) if n_teacher else ([], {}))
     forb = set(forbidden) | {tuple(c["heights"]) for c in teacher}
     random_kw = {k: v for k, v in kw.items()
-                 if k not in ("candidates_per_course", "min_share", "score", "target", "progress", "mistakes")}
+                 if k not in ("candidates_per_course", "min_share", "score", "target", "progress", "mistakes", "scorer")}
     randoms, rstats = (generate("random", count=n_random, rng=rng_random, model=model, forbidden=forb,
                                 id_prefix=f"{id_prefix}R", **random_kw) if n_random else ([], {}))
     out, it, ir = [], iter(teacher), iter(randoms)

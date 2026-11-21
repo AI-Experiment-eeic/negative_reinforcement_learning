@@ -62,6 +62,7 @@ from flappy_extra.encounters import fly
 from flappy_extra.fresh import FreshCourseSampler, FreshQueue, RetryOnFailEnv
 from flappy_extra.generator import generate, generate_mixed, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
+from flappy_extra.potential import make_scorer
 from flappy_extra.progress import edit_cell_counts, mistake_patterns, progress_table
 
 REPO = Path(__file__).resolve().parents[1]
@@ -116,7 +117,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
     p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
-    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random"], default="passed",
+    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--teacher-window", type=int, default=1,
@@ -255,7 +256,8 @@ def main(argv=None) -> int:
                                          length=a.length, num_edits=a.num_edits,
                                          candidates_per_course=a.candidates_per_course, min_share=a.min_share,
                                          workers=a.workers, score=a.score, target=a.target,
-                                         progress=teacher.get("progress"), mistakes=teacher.get("mistakes"))
+                                         progress=teacher.get("progress"), mistakes=teacher.get("mistakes"),
+                                         scorer=teacher.get("scorer"))
         else:
             # D（D1）は以前と同じ用途名・接頭辞（再現性のため）。D3 以降は版ごとに分ける
             purpose = "extra-gen-teacher" if cond == "D" else f"extra-gen-{cond.lower()}teacher"
@@ -327,7 +329,11 @@ def main(argv=None) -> int:
         n_rounds = -(-a.total_steps // a.round_steps)
         for r in range(n_rounds):
             state["round"], state["od"] = r, 0
-            if not cond.startswith("E") and a.score != "random":
+            if a.score == "potential":
+                # D12：調べる飛行はしない。候補はその場で今の鳥（学習中のモデル、重みは変えない）で飛ばして点数をつける
+                teacher["scorer"] = make_scorer(model)
+                teacher.setdefault("model", None)
+            elif not cond.startswith("E") and a.score != "random":
                 t0 = time.perf_counter()
                 ccourses, _ = generate("random", count=a.collect, rng=purpose_rng(seed, f"extra-collect/r{r}"),
                                        length=a.length, num_edits=a.num_edits, forbidden=forbidden, verify=False,

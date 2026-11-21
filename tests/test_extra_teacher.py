@@ -386,3 +386,39 @@ def test_retry_on_fail_env_requeues_failed_fresh_course_once():
             done = term or trunc
         assert info["end_reason"] == "collision"
     assert len(q) == 0 and q.retries_added == 1  # 解き直しでも落ちたが、2回目の解き直しはしない
+
+
+def test_gae_positive_mean_by_hand():
+    from flappy_extra.potential import gae_positive_mean
+    # r=[1, 0], V=[0, 1], γ=1, λ=1, 終端：δ0 = 1+1-0 = 2, δ1 = 0+0-1 = -1 → A1=-1, A0=2-1=1 → 正の平均 (1+0)/2
+    assert gae_positive_mean([1.0, 0.0], [0.0, 1.0], 1.0, 1.0) == pytest.approx(0.5)
+    assert gae_positive_mean([], [], 0.99, 0.95) == 0.0
+
+
+def test_potential_score_orders_candidates_by_scorer():
+    calls = []
+
+    def scorer(h):
+        calls.append(tuple(h))
+        return {"potential": float(sum(h)), "passed": 0}
+
+    out, st = generate("teacher", count=3, rng=purpose_rng(0, "t-pot"), score="potential", scorer=scorer,
+                       candidates_per_course=4, verify=False, id_prefix="P")
+    assert len(calls) == st["candidates"] == 12
+    sums = [sum(c["heights"]) for c in out]
+    assert sums == sorted(sums, reverse=True) and sums[0] == max(sum(h) for h in calls)
+    assert st["mean_potential_chosen"] >= st["mean_potential_candidates"]
+    with pytest.raises(ValueError):
+        generate("teacher", count=1, rng=purpose_rng(0, "t-pot"), score="potential", verify=False)
+
+
+def test_course_potential_runs_with_real_ppo():
+    from stable_baselines3 import PPO
+    from flappy_exp.course_env import CourseFlappyBirdEnv
+    from flappy_extra.potential import course_potential
+    env = CourseFlappyBirdEnv(pipe_gap=100)
+    model = PPO("MlpPolicy", env, n_steps=64, batch_size=32, seed=0, device="cpu")
+    h = [150] * 20
+    r1 = course_potential(model, h)
+    r2 = course_potential(model, h)
+    assert r1 == r2 and r1["potential"] >= 0.0 and r1["steps"] > 0 and 0 <= r1["passed"] <= 20
