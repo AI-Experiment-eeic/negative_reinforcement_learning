@@ -464,3 +464,22 @@ def test_d16_config():
     a = parse_args(["--config", "flappy_extra/configs/d16_main_v1.json", "--condition", "D16", "--seed", "0",
                     "--base-run", "x"])
     assert a.random_share == 0.3 and a.mistake_window == 3 and a.collect == 300 and a.soften == 0.0
+
+
+def test_novelty_prefers_rarely_practiced_edit_shapes():
+    from flappy_extra.generator import edit_cells, novelty_score
+    h = [150] * 20
+    h[5], h[10], h[15] = 50, 250, 60
+    ids = [5, 10, 15]
+    assert edit_cells(h, ids) == [(150, 50), (150, 250), (150, 60)]
+    assert novelty_score(h, ids, {}) == pytest.approx(1.0)
+    assert novelty_score(h, ids, {(150, 50): 3}) == pytest.approx((0.5 + 1 + 1) / 3)
+    seen = {}
+    out, st = generate("teacher", count=5, rng=purpose_rng(0, "t-nov"), score="novelty", seen_cells=seen,
+                       candidates_per_course=3, verify=False)
+    assert st["mean_novelty_chosen"] == pytest.approx(1.0)
+    common = edit_cells(out[0]["heights"], out[0]["edited_pipe_ids"])[0]
+    seen = {common: 100}
+    out2, _ = generate("teacher", count=5, rng=purpose_rng(0, "t-nov"), score="novelty", seen_cells=seen,
+                       candidates_per_course=3, verify=False)
+    assert all(common not in edit_cells(c["heights"], c["edited_pipe_ids"]) for c in out2)

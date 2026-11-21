@@ -60,7 +60,7 @@ from flappy_exp.train_branch import load_base_run, sha256_file, sha256_tensors
 
 from flappy_extra.encounters import fly
 from flappy_extra.fresh import FreshCourseSampler, FreshQueue, RetryOnFailEnv
-from flappy_extra.generator import generate, generate_mixed, load_forbidden
+from flappy_extra.generator import edit_cells, generate, generate_mixed, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
 from flappy_extra.potential import make_scorer
 from flappy_extra.progress import edit_cell_counts, mistake_patterns, progress_table
@@ -117,7 +117,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
     p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
-    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential"], default="passed",
+    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential", "novelty"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--teacher-window", type=int, default=1,
@@ -263,7 +263,8 @@ def main(argv=None) -> int:
                                          candidates_per_course=a.candidates_per_course, min_share=a.min_share,
                                          workers=a.workers, score=a.score, target=a.target,
                                          progress=teacher.get("progress"), mistakes=teacher.get("mistakes"),
-                                         scorer=teacher.get("scorer"), soften=a.soften)
+                                         scorer=teacher.get("scorer"), soften=a.soften,
+                                         seen_cells=teacher.get("seen_cells"))
         else:
             # D（D1）は以前と同じ用途名・接頭辞（再現性のため）。D3 以降は版ごとに分ける
             purpose = "extra-gen-teacher" if cond == "D" else f"extra-gen-{cond.lower()}teacher"
@@ -274,6 +275,11 @@ def main(argv=None) -> int:
                                    score=a.score, target=a.target, progress=teacher.get("progress"),
                                    mistakes=teacher.get("mistakes"))
         forbidden.update(tuple(c["heights"]) for c in courses)
+        if a.score == "novelty":
+            # D17：出題した（練習に回した）コースの難所の形を数える。次の出題では少ない形を優先する
+            for c in courses:
+                for cell in edit_cells(c["heights"], c["edited_pipe_ids"]):
+                    teacher["seen_cells"][cell] = teacher["seen_cells"].get(cell, 0) + 1
         for c in courses:
             fresh_log.write(json.dumps({k: v for k, v in c.items() if k != "verified_actions"},
                                        ensure_ascii=False) + "\n")
@@ -341,7 +347,9 @@ def main(argv=None) -> int:
                 state["random_share"] = 1.0
                 share_log.append({"round": r, "teacher_share": 0.0, "teacher_off": True})
                 record["teacher_share"] = share_log
-            if a.score == "potential":
+            if a.score == "novelty":
+                teacher.setdefault("seen_cells", {})  # D17：調べる飛行はしない
+            elif a.score == "potential":
                 # D12：調べる飛行はしない。候補はその場で今の鳥（学習中のモデル、重みは変えない）で飛ばして点数をつける
                 teacher["scorer"] = make_scorer(model)
                 teacher.setdefault("model", None)
