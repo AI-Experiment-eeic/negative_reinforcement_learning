@@ -1,0 +1,48 @@
+{
+  "config_id": "d20-main-v1",
+  "description": "条件D20（改良のループ18回目、2026-11-21）。落ちやすさ（D1〜D11）・学びしろ（D12）・種類（D17・D18）とは別の信号として、鳥の行動の迷い（方策のエントロピー）を使う。候補（出題数の3倍、E と同じ作り方）を今の鳥で1回ずつ飛ばし、難所ごとに「その土管へ向かっている間のエントロピーの最大値」を取り、たどり着いた難所での平均が大きい順に選ぶ（コース全体で取ると長く飛べた易しいコースが選ばれるため）（羽ばたくかどうかの判断の境目にいる場面が多いコース）。調べる飛行はしない。出題の半分は E と同じ作り方のランダム。追加学習量・並列環境・PPO・学習曲線は Bの branch_main_v1 と同じ。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "branch",
+  "conditions": [
+    "D20"
+  ],
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "base_category": "main",
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "n_envs": 4,
+  "torch_threads": 1,
+  "pool_prob": 0.5,
+  "course": {
+    "length": 20,
+    "num_edits": 3,
+    "pipe_gap": 100,
+    "max_episode_steps": 5000
+  },
+  "fresh": {
+    "round_steps": 100000,
+    "round_courses": 120,
+    "refill_size": 40,
+    "collect": 0,
+    "candidates_per_course": 3,
+    "min_share": 0.1,
+    "score": "uncertainty",
+    "feature_version": "v2",
+    "random_share": 0.5,
+    "teacher_window": 1
+  },
+  "curve_set": "data/courses/M.json",
+  "eval_sets": [
+    "data/courses/P2-test.json",
+    "data/courses/M.json",
+    "data/courses/P1.json"
+  ],
+  "workers": 1
+}

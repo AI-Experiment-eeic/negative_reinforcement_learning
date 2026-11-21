@@ -18,6 +18,7 @@ import torch
 from flappy_exp.course_env import CourseFlappyBirdEnv
 
 
+
 def gae_positive_mean(rewards: Sequence[float], values: Sequence[float], gamma: float, lam: float,
                       last_value: float = 0.0) -> float:
     """1 本の軌跡の GAE を後ろから求め、正の部分の平均を返す（終端なら last_value=0）。"""
@@ -36,16 +37,19 @@ def gae_positive_mean(rewards: Sequence[float], values: Sequence[float], gamma: 
 
 
 def course_potential(model, heights: Sequence[int], *, pipe_gap: int = 100, max_episode_steps: int = 5000,
-                     env: CourseFlappyBirdEnv | None = None) -> Dict[str, float]:
+                     env: CourseFlappyBirdEnv | None = None, edited_pipe_ids: Sequence[int] = ()) -> Dict[str, float]:
     """今の鳥でコースを1回飛ばし、学びしろ（正の GAE の平均）と通過本数を返す。"""
     env = env or CourseFlappyBirdEnv(pipe_gap=pipe_gap, max_episode_steps=max_episode_steps)
     obs, info = env.reset(options={"course": list(heights)})
-    obs_list, rewards = [], []
+    obs_list, rewards, scores = [], [], []
+    cur = 0
     while True:
         obs_list.append(np.asarray(obs, dtype=np.float32))
+        scores.append(cur)  # このステップで向かっている土管 = これまでの通過本数
         action, _ = model.predict(obs, deterministic=True)
         obs, reward, terminated, truncated, info = env.step(int(action))
         rewards.append(float(reward))
+        cur = int(info.get("score", cur))
         if terminated or truncated:
             break
     with torch.no_grad():
@@ -55,15 +59,21 @@ def course_potential(model, heights: Sequence[int], *, pipe_gap: int = 100, max_
         if truncated and not terminated:  # 外部都合の打切り：最後の観測の価値で埋める
             last_value = float(model.policy.predict_values(
                 torch.as_tensor(np.asarray(obs, dtype=np.float32)[None], device=model.device)).cpu().numpy().reshape(-1)[0])
+        # D20：各ステップの行動の迷い（方策のエントロピー）
+        ent = model.policy.get_distribution(ot).entropy().cpu().numpy().reshape(-1)
+    # 難所ごとに、その土管へ向かっている間の迷いの最大値を取り、たどり着いた難所で平均する
+    # （コース全体で取ると、長く飛べた易しいコースほど点数が大きくなるため）
+    sc = np.asarray(scores)
+    per_edit = [float(ent[sc == k].max()) for k in edited_pipe_ids if np.any(sc == k)]
     pot = gae_positive_mean(rewards, values, float(model.gamma), float(model.gae_lambda), last_value)
-    return {"potential": pot, "passed": int(info.get("score", 0)), "steps": len(rewards),
+    return {"potential": pot, "uncertainty": float(np.mean(per_edit)) if per_edit else 0.0, "passed": int(info.get("score", 0)), "steps": len(rewards),
             "completed": bool(info.get("completed", False))}
 
 
 def make_scorer(model, *, pipe_gap: int = 100, max_episode_steps: int = 5000) -> Callable[[Sequence[int]], Dict]:
     env = CourseFlappyBirdEnv(pipe_gap=pipe_gap, max_episode_steps=max_episode_steps)
 
-    def scorer(heights: Sequence[int]) -> Dict[str, float]:
-        return course_potential(model, heights, env=env)
+    def scorer(heights: Sequence[int], edited_pipe_ids: Sequence[int] = ()) -> Dict[str, float]:
+        return course_potential(model, heights, env=env, edited_pipe_ids=edited_pipe_ids)
 
     return scorer

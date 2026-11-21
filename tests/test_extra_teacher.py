@@ -528,3 +528,15 @@ def test_d19_config():
     a = parse_args(["--config", "flappy_extra/configs/d19_main_v1.json", "--condition", "D19", "--seed", "0",
                     "--base-run", "x"])
     assert a.score == "mistake" and a.random_share == 0.75 and a.collect == 150
+
+
+def test_d20_config_and_uncertainty_score():
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/d20_main_v1.json", "--condition", "D20", "--seed", "0",
+                    "--base-run", "x"])
+    assert a.score == "uncertainty" and a.random_share == 0.5 and a.collect == 0
+    # 迷いの点数の大きい順に選ばれる（scorer を差し替えて確かめる）
+    out, st = generate("teacher", count=4, rng=purpose_rng(0, "t-unc"), score="uncertainty", verify=False,
+                       candidates_per_course=3, scorer=lambda h, ids=(): {"uncertainty": float(sum(h)), "passed": 0})
+    chosen = [sum(c["heights"]) for c in out]
+    assert chosen == sorted(chosen, reverse=True)

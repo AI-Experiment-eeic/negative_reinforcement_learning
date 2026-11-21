@@ -118,7 +118,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
     p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
-    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential", "novelty", "deficit"], default="passed",
+    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential", "novelty", "deficit", "uncertainty"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--teacher-window", type=int, default=1,
@@ -361,7 +361,7 @@ def main(argv=None) -> int:
                     teacher["cell_probs"] = cell_distribution(purpose_rng(seed, f"extra-cellprob-{cond.lower()}"),
                                                               a.cell_prob_samples, a.length, a.num_edits)
                     record["cell_prob_kinds"] = len(teacher["cell_probs"])
-            elif a.score == "potential":
+            elif a.score in ("potential", "uncertainty"):
                 # D12：調べる飛行はしない。候補はその場で今の鳥（学習中のモデル、重みは変えない）で飛ばして点数をつける
                 teacher["scorer"] = make_scorer(model)
                 teacher.setdefault("model", None)
