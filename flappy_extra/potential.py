@@ -15,7 +15,7 @@ from typing import Callable, Dict, Sequence
 import numpy as np
 import torch
 
-from flappy_exp.course_env import CourseFlappyBirdEnv
+from flappy_exp.course_env import PIPE_WIDTH, PLAYER_HEIGHT, PLAYER_WIDTH, CourseFlappyBirdEnv
 
 
 
@@ -42,6 +42,7 @@ def course_potential(model, heights: Sequence[int], *, pipe_gap: int = 100, max_
     env = env or CourseFlappyBirdEnv(pipe_gap=pipe_gap, max_episode_steps=max_episode_steps)
     obs, info = env.reset(options={"course": list(heights)})
     obs_list, rewards, scores = [], [], []
+    margins: Dict[int, float] = {}
     cur = 0
     while True:
         obs_list.append(np.asarray(obs, dtype=np.float32))
@@ -50,6 +51,12 @@ def course_potential(model, heights: Sequence[int], *, pipe_gap: int = 100, max_
         obs, reward, terminated, truncated, info = env.step(int(action))
         rewards.append(float(reward))
         cur = int(info.get("score", cur))
+        # D21：土管と横に重なっている間の、隙間の上下の端までの余裕（px）の最小値を土管ごとに記録する
+        px, py = env._player_x, env._player_y
+        for pp in info.get("pipes", []):
+            if pp["x"] < px + PLAYER_WIDTH and pp["x"] + PIPE_WIDTH > px:
+                m = min(py - pp["top"], pp["bottom"] - (py + PLAYER_HEIGHT))
+                margins[pp["pipe_id"]] = min(margins.get(pp["pipe_id"], m), m)
         if terminated or truncated:
             break
     with torch.no_grad():
@@ -66,7 +73,10 @@ def course_potential(model, heights: Sequence[int], *, pipe_gap: int = 100, max_
     sc = np.asarray(scores)
     per_edit = [float(ent[sc == k].max()) for k in edited_pipe_ids if np.any(sc == k)]
     pot = gae_positive_mean(rewards, values, float(model.gamma), float(model.gae_lambda), last_value)
-    return {"potential": pot, "uncertainty": float(np.mean(per_edit)) if per_edit else 0.0, "passed": int(info.get("score", 0)), "steps": len(rewards),
+    # 通過できた難所での余裕の平均（小さいほど危うく通った）。通過できた難所がなければ None
+    passed_edits = [margins[k] for k in edited_pipe_ids if k < int(info.get("score", 0)) and k in margins]
+    near = -float(np.mean(passed_edits)) if passed_edits else None
+    return {"potential": pot, "near_miss": near, "uncertainty": float(np.mean(per_edit)) if per_edit else 0.0, "passed": int(info.get("score", 0)), "steps": len(rewards),
             "completed": bool(info.get("completed", False))}
 
 

@@ -1,0 +1,48 @@
+{
+  "config_id": "d21-main-v1",
+  "description": "条件D21（改良のループ19回目、2026-11-22）。D20（行動の迷い）に続き、難しさの分布をずらさない信号として「危うく通った難所」を使う。候補（出題数の3倍、E と同じ作り方）を今の鳥で1回ずつ飛ばし、通過できた難所で、土管と横に重なっている間の隙間の上下の端までの余裕（px）の最小値を求め、その平均が小さい（危うく通った）順に選ぶ。通過できた難所がない候補は中央値として扱う。調べる飛行はしない。出題の半分は E と同じ作り方のランダム。追加学習量・並列環境・PPO・学習曲線は Bの branch_main_v1 と同じ。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "branch",
+  "conditions": [
+    "D21"
+  ],
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "base_category": "main",
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "n_envs": 4,
+  "torch_threads": 1,
+  "pool_prob": 0.5,
+  "course": {
+    "length": 20,
+    "num_edits": 3,
+    "pipe_gap": 100,
+    "max_episode_steps": 5000
+  },
+  "fresh": {
+    "round_steps": 100000,
+    "round_courses": 120,
+    "refill_size": 40,
+    "collect": 0,
+    "candidates_per_course": 3,
+    "min_share": 0.1,
+    "score": "near_miss",
+    "feature_version": "v2",
+    "random_share": 0.5,
+    "teacher_window": 1
+  },
+  "curve_set": "data/courses/M.json",
+  "eval_sets": [
+    "data/courses/P2-test.json",
+    "data/courses/M.json",
+    "data/courses/P1.json"
+  ],
+  "workers": 1
+}

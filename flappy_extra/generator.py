@@ -141,19 +141,19 @@ def generate(
     - "potential"（条件D12）：作問AIの予測は使わない。候補を今の鳥で1回飛ばし、学びしろ
       （正の GAE の平均、flappy_extra.potential）が大きい順に採用する。scorer（高さ→点数の dict）が必要
     """
-    if score not in ("passed", "edit", "target", "progress", "mistake", "potential", "novelty", "deficit", "uncertainty"):
-        raise ValueError(f"score は passed・edit・target・progress・mistake・potential・novelty・deficit・uncertainty のどれかです: {score}")
+    if score not in ("passed", "edit", "target", "progress", "mistake", "potential", "novelty", "deficit", "uncertainty", "near_miss"):
+        raise ValueError(f"score は passed・edit・target・progress・mistake・potential・novelty・deficit・uncertainty・near_miss のどれかです: {score}")
     if score in ("novelty", "deficit") and mode == "teacher" and seen_cells is None:
         raise ValueError(f"score={score} にはこれまでに練習した難所の形の数（seen_cells）が必要です")
     if score == "deficit" and mode == "teacher" and cell_probs is None:
         raise ValueError("score=deficit には E の作り方での難所の形の割合（cell_probs）が必要です")
-    if score in ("potential", "uncertainty") and mode == "teacher" and scorer is None:
+    if score in ("potential", "uncertainty", "near_miss") and mode == "teacher" and scorer is None:
         raise ValueError("score=potential には鳥で飛ばす scorer が必要です")
     if score == "progress" and mode == "teacher" and progress is None:
         raise ValueError("score=progress には学習の進み具合の表が必要です")
     if mode not in ("random", "teacher"):
         raise ValueError(f"mode は random か teacher です: {mode}")
-    if mode == "teacher" and model is None and score not in ("potential", "novelty", "deficit", "uncertainty"):
+    if mode == "teacher" and model is None and score not in ("potential", "novelty", "deficit", "uncertainty", "near_miss"):
         raise ValueError("teacher には作問AIのモデルが必要です")
     forbidden = forbidden or set()
     n_cand = count * candidates_per_course if mode == "teacher" else count * 3
@@ -171,10 +171,17 @@ def generate(
         total = sum(seen_cells.values())
         for c in cands:
             c["predicted_difficulty"] = deficit_score(c["heights"], c["edited_pipe_ids"], seen_cells, cell_probs, total)
-    elif mode == "teacher" and score in ("potential", "uncertainty"):
+    elif mode == "teacher" and score in ("potential", "uncertainty", "near_miss"):
         for c in cands:
-            r = scorer(c["heights"], c["edited_pipe_ids"]) if score == "uncertainty" else scorer(c["heights"])
+            r = scorer(c["heights"], c["edited_pipe_ids"]) if score != "potential" else scorer(c["heights"])
             c.update(predicted_difficulty=r[score], flown_passed=r["passed"])
+        if score == "near_miss":
+            # D21：通過できた難所がない候補（最初の難所で落ちた）は、点数の中央値として扱う（易しい側にも難しい側にも寄せない）
+            vals = [c["predicted_difficulty"] for c in cands if c["predicted_difficulty"] is not None]
+            med = float(np.median(vals)) if vals else 0.0
+            for c in cands:
+                if c["predicted_difficulty"] is None:
+                    c["predicted_difficulty"] = med
     elif model is not None and score != "mistake":
         for c in cands:
             r = model.course_risk(c["heights"])
@@ -196,7 +203,7 @@ def generate(
         order = cands  # 落ちた形はすでに鳥の実際の失敗から選んでいるので、並べ替えない
     elif mode == "teacher" and score == "deficit":
         order = _deficit_order(cands, seen_cells, cell_probs)
-    elif mode == "teacher" and score in ("potential", "novelty", "uncertainty"):
+    elif mode == "teacher" and score in ("potential", "novelty", "uncertainty", "near_miss"):
         order = sorted(cands, key=lambda c: -c["predicted_difficulty"])  # 学びしろの大きい順（同点は作った順）
     elif mode == "teacher":
         order = _teacher_order(cands, count, min_share)
@@ -227,12 +234,12 @@ def generate(
         stats["mean_novelty_chosen"] = float(np.mean([c["predicted_difficulty"] for c in accepted]))
         stats["mean_novelty_candidates"] = float(np.mean([c["predicted_difficulty"] for c in cands]))
         stats["seen_cell_kinds"] = len(seen_cells)
-    if score in ("potential", "uncertainty") and mode == "teacher":
+    if score in ("potential", "uncertainty", "near_miss") and mode == "teacher":
         stats["mean_potential_chosen"] = float(np.mean([c["predicted_difficulty"] for c in accepted]))
         stats["mean_potential_candidates"] = float(np.mean([c["predicted_difficulty"] for c in cands]))
         stats["mean_flown_passed_chosen"] = float(np.mean([c["flown_passed"] for c in accepted]))
         stats["mean_flown_passed_candidates"] = float(np.mean([c["flown_passed"] for c in cands]))
-    if model is not None and score not in ("mistake", "potential", "novelty", "deficit", "uncertainty"):
+    if model is not None and score not in ("mistake", "potential", "novelty", "deficit", "uncertainty", "near_miss"):
         stats["mean_predicted_passed"] = float(np.mean([c["predicted_passed"] for c in accepted]))
         stats["mean_predicted_fail"] = float(np.mean([c["predicted_fail"] for c in accepted]))
         stats["dominant_type_counts"] = {t: sum(c["dominant_type"] == t for c in accepted) for t in FAILURE_TYPES}

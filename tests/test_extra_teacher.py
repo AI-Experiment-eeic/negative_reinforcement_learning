@@ -540,3 +540,32 @@ def test_d20_config_and_uncertainty_score():
                        candidates_per_course=3, scorer=lambda h, ids=(): {"uncertainty": float(sum(h)), "passed": 0})
     chosen = [sum(c["heights"]) for c in out]
     assert chosen == sorted(chosen, reverse=True)
+
+
+def test_d21_config_and_near_miss_margin():
+    from flappy_extra.train_extra import parse_args
+    from flappy_extra.potential import course_potential
+    a = parse_args(["--config", "flappy_extra/configs/d21_main_v1.json", "--condition", "D21", "--seed", "0",
+                    "--base-run", "x"])
+    assert a.score == "near_miss" and a.random_share == 0.5 and a.collect == 0
+
+    class Flap:  # 羽ばたかない鳥：最初の土管の前で地面に落ち、通過した難所はない
+        device = "cpu"; gamma = 0.99; gae_lambda = 0.95
+        class policy:
+            @staticmethod
+            def predict_values(x):
+                import torch
+                return torch.zeros(len(x), 1)
+            @staticmethod
+            def get_distribution(x):
+                import torch
+                return torch.distributions.Categorical(probs=torch.full((len(x), 2), 0.5))
+        def predict(self, obs, deterministic=True):
+            return 0, None
+    r = course_potential(Flap(), [150] * 20, edited_pipe_ids=[5, 10, 15])
+    assert r["near_miss"] is None and r["passed"] == 0
+    # 通過できた難所がない候補は中央値になり、余裕の小さい順に選ばれる
+    vals = iter([None, -5.0, -20.0, None, -1.0, -30.0] * 10)
+    out, _ = generate("teacher", count=2, rng=purpose_rng(0, "t-nm"), score="near_miss", verify=False,
+                      candidates_per_course=3, scorer=lambda h, ids=(): {"near_miss": next(vals), "passed": 0})
+    assert [c["predicted_difficulty"] for c in out] == [-1.0, -5.0]
