@@ -59,7 +59,7 @@ from flappy_exp.train_base import EpisodeLogger, git_info, max_rss_mib, package_
 from flappy_exp.train_branch import load_base_run, sha256_file, sha256_tensors
 
 from flappy_extra.encounters import fly
-from flappy_extra.fresh import FreshCourseSampler, FreshQueue
+from flappy_extra.fresh import FreshCourseSampler, FreshQueue, RetryOnFailEnv
 from flappy_extra.generator import generate, generate_mixed, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
 from flappy_extra.progress import edit_cell_counts, mistake_patterns, progress_table
@@ -81,6 +81,7 @@ CONFIG_MAP = {
     "fresh.score": ("score",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
     "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",), "fresh.mistake_post": ("mistake_post",),
     "fresh.adaptive_share": ("adaptive_share",),
+    "fresh.retry_failed": ("retry_failed",),
 }
 
 
@@ -115,7 +116,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
     p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
-    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake"], default="passed",
+    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--teacher-window", type=int, default=1,
@@ -125,6 +126,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--adaptive-share", action="store_true",
                    help="D10：調べる飛行（ランダムな新コース）の成績が前のラウンドより上がれば作問AIの割合を+0.1（上限0.7）、"
                         "下がれば−0.2（下限0.1）にする")
+    p.add_argument("--retry-failed", type=int, default=0,
+                   help="D11：新しいコースで落ちたら、そのコースをすぐもう一度出す回数の上限（0 は解き直しなし）")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
@@ -234,6 +237,11 @@ def main(argv=None) -> int:
             courses, st = generate("random", count=n, rng=purpose_rng(seed, f"{purpose}/{tag}"),
                                    length=a.length, num_edits=a.num_edits, forbidden=forbidden,
                                    workers=a.workers, id_prefix=f"{cond}{seed}-{tag}")
+        elif a.score == "random":
+            # D11：作問AIは新しいコースを選ばない（E と同じ作り方、用途名だけ別）。違いは落ちたコースの解き直し
+            courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-{cond.lower()}random/{tag}"),
+                                   length=a.length, num_edits=a.num_edits, forbidden=forbidden,
+                                   workers=a.workers, id_prefix=f"{cond}{seed}-{tag}")
         elif a.score == "progress" and teacher.get("progress") is None:
             # D5 の最初のラウンド（前のラウンドがなく、進み具合が分からない）は、E と同じ作り方で出す
             courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-{cond.lower()}first/{tag}"),
@@ -280,6 +288,8 @@ def main(argv=None) -> int:
             def _init():
                 s = FreshCourseSampler(queue=queue, seed=seed, length=a.length, pool_prob=a.pool_prob,
                                        pool_name=f"fresh-{cond}", stream=f"env{i}")
+                if a.retry_failed:
+                    return RetryOnFailEnv(s, max_retries=a.retry_failed, pipe_gap=100, max_episode_steps=5000)
                 return SampledCourseEnv(s, pipe_gap=100, max_episode_steps=5000)
             return _init
 
@@ -317,7 +327,7 @@ def main(argv=None) -> int:
         n_rounds = -(-a.total_steps // a.round_steps)
         for r in range(n_rounds):
             state["round"], state["od"] = r, 0
-            if not cond.startswith("E"):
+            if not cond.startswith("E") and a.score != "random":
                 t0 = time.perf_counter()
                 ccourses, _ = generate("random", count=a.collect, rng=purpose_rng(seed, f"extra-collect/r{r}"),
                                        length=a.length, num_edits=a.num_edits, forbidden=forbidden, verify=False,
@@ -405,7 +415,7 @@ def main(argv=None) -> int:
             "episodes": len(eps),
             "course_counts": counts,
             "fresh": {"added": queue.added, "used": len(queue.used), "unique_used": len(set(queue.used)),
-                      "on_demand_refills": queue.on_demand_refills},
+                      "on_demand_refills": queue.on_demand_refills, "retries_added": queue.retries_added},
             "eval": eval_summary,
             "model_sha256": sha256_file(model_path),
         }

@@ -368,3 +368,21 @@ def test_mistake_patterns_with_post_and_embedding():
     for c in cands:
         h = c["heights"]
         assert any(h[k - 1] == 130 and h[k] == 240 and h[k + 1] == 120 for k in c["edited_pipe_ids"])
+
+
+def test_retry_on_fail_env_requeues_failed_fresh_course_once():
+    from flappy_extra.fresh import FreshCourseSampler, FreshQueue, RetryOnFailEnv
+    hard = [100] * 5 + [250] + [100] * 14  # 何もしない（羽ばたかない）方策では必ず落ちる
+    q = FreshQueue()
+    q.extend([{"course_id": "X_0000", "heights": hard}])
+    s = FreshCourseSampler(queue=q, seed=0, length=20, pool_prob=1.0, pool_name="fresh-D11")
+    env = RetryOnFailEnv(s, max_retries=1, pipe_gap=100, max_episode_steps=5000)
+    for expect in ["X_0000", "X_0000-retry1"]:
+        env.reset()
+        assert env._spec.course_id == expect
+        done = False
+        while not done:
+            _, _, term, trunc, info = env.step(0)
+            done = term or trunc
+        assert info["end_reason"] == "collision"
+    assert len(q) == 0 and q.retries_added == 1  # 解き直しでも落ちたが、2回目の解き直しはしない
