@@ -121,6 +121,7 @@ def generate(
     progress: Optional[Dict] = None,
     mistakes: Optional[Sequence[Tuple[int, int]]] = None,
     scorer=None,
+    soften: float = 0.0,
 ) -> Tuple[List[Dict], Dict]:
     """mode="random"（E）または "teacher"（D、作問AI）で、確認済みの新しいコースを count 本作る。
 
@@ -151,7 +152,7 @@ def generate(
     forbidden = forbidden or set()
     n_cand = count * candidates_per_course if mode == "teacher" else count * 3
     if mode == "teacher" and score == "mistake" and mistakes:
-        cands, dup = _mistake_candidates(rng, count * 3, mistakes, length, num_edits, forbidden)
+        cands, dup = _mistake_candidates(rng, count * 3, mistakes, length, num_edits, forbidden, soften=soften)
     else:
         cands, dup = _candidates(rng, n_cand, length, num_edits, forbidden)
     stats = {"mode": mode, "requested": count, "candidates": len(cands), "duplicates_skipped": dup,
@@ -206,6 +207,7 @@ def generate(
     if score == "mistake":
         stats["mistake_patterns_available"] = len(mistakes or [])
         stats["from_mistakes"] = sum("mistake_pattern" in c for c in accepted)
+        stats["softened"] = sum(bool(c.get("softened")) for c in accepted)
     if score == "potential" and mode == "teacher":
         stats["mean_potential_chosen"] = float(np.mean([c["predicted_difficulty"] for c in accepted]))
         stats["mean_potential_candidates"] = float(np.mean([c["predicted_difficulty"] for c in cands]))
@@ -218,7 +220,16 @@ def generate(
     return accepted, stats
 
 
-def _mistake_candidates(rng, n, mistakes, length, num_edits, forbidden: Set) -> Tuple[List[Dict], int]:
+def soften_height(pre: int, hard: int, step: int = 20, steep: int = DEFAULT_STEEP_THRESHOLD) -> int:
+    """条件D15：難所の高さを直前の高さへ step px 近づけた、少し易しい形にする。段差は編集の規則（steep 以上）を保つ。"""
+    d = hard - pre
+    if abs(d) <= steep:
+        return hard
+    new_abs = max(abs(d) - step, steep)
+    return int(pre + (new_abs if d > 0 else -new_abs))
+
+
+def _mistake_candidates(rng, n, mistakes, length, num_edits, forbidden: Set, soften: float = 0.0) -> Tuple[List[Dict], int]:
     """落ちた形（直前の高さ, 難所の高さ[, 直後の高さ]）を1つ、ランダムな位置 j に埋め込む（j−1 に直前、j に難所、j+1 に直後）。
 
     残りの num_edits−1 本の難所は、j−1・j・j+1 以外の編集できる位置に、編集の規則どおり置く。
@@ -229,6 +240,9 @@ def _mistake_candidates(rng, n, mistakes, length, num_edits, forbidden: Set) -> 
     for _ in range(n):
         pat = tuple(mistakes[int(rng.integers(len(mistakes)))])
         pre, hard = pat[0], pat[1]
+        softened = bool(soften > 0 and rng.random() < soften)
+        if softened:  # 条件D15：落ちた形の少し易しい版（段差を 20px 小さく、編集の規則は保つ）
+            hard = soften_height(pre, hard)
         h = [int(x) for x in rng.choice(NORMAL_HEIGHTS, size=length)]
         j = int(rng.choice(editable))
         h[j - 1], h[j] = pre, hard
@@ -244,7 +258,8 @@ def _mistake_candidates(rng, n, mistakes, length, num_edits, forbidden: Set) -> 
             dup += 1
             continue
         seen.add(t)
-        out.append({"heights": t, "edited_pipe_ids": sorted(others + [j]), "mistake_pattern": list(pat)})
+        out.append({"heights": t, "edited_pipe_ids": sorted(others + [j]), "mistake_pattern": list(pat),
+                    "softened": softened})
     return out, dup
 
 
@@ -287,7 +302,7 @@ def generate_mixed(
                                 id_prefix=f"{id_prefix}T", **kw) if n_teacher else ([], {}))
     forb = set(forbidden) | {tuple(c["heights"]) for c in teacher}
     random_kw = {k: v for k, v in kw.items()
-                 if k not in ("candidates_per_course", "min_share", "score", "target", "progress", "mistakes", "scorer")}
+                 if k not in ("candidates_per_course", "min_share", "score", "target", "progress", "mistakes", "scorer", "soften")}
     randoms, rstats = (generate("random", count=n_random, rng=rng_random, model=model, forbidden=forb,
                                 id_prefix=f"{id_prefix}R", **random_kw) if n_random else ([], {}))
     out, it, ir = [], iter(teacher), iter(randoms)

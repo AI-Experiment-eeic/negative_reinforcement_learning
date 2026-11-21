@@ -439,3 +439,21 @@ def test_d14_config_uses_three_rounds_of_mistakes():
     a = parse_args(["--config", "flappy_extra/configs/d14_main_v1.json", "--condition", "D14", "--seed", "0",
                     "--base-run", "x"])
     assert a.mistake_window == 3 and a.score == "mistake" and a.collect == 300 and a.random_share == 0.5
+
+
+def test_soften_height_keeps_edit_rule():
+    from flappy_extra.generator import soften_height
+    assert soften_height(100, 250) == 230 and soften_height(170, 50) == 70
+    assert soften_height(100, 190) == 180 and soften_height(100, 180) == 180  # 80px 未満にはしない
+    from flappy_extra.generator import _mistake_candidates
+    out, _ = _mistake_candidates(purpose_rng(0, "t-soft"), 40, [(100, 250)], 20, 3, set(), soften=1.0)
+    for c in out:
+        j = [i for i in c["edited_pipe_ids"] if c["heights"][i] == 230 and c["heights"][i - 1] == 100]
+        assert c["softened"] and j
+
+
+def test_d15_config():
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/d15_main_v1.json", "--condition", "D15", "--seed", "0",
+                    "--base-run", "x"])
+    assert a.soften == 0.5 and a.mistake_window == 3 and a.score == "mistake"

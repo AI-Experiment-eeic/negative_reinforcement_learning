@@ -79,7 +79,7 @@ CONFIG_MAP = {
     "fresh.round_steps": ("round_steps",), "fresh.round_courses": ("round_courses",),
     "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
-    "fresh.score": ("score",), "fresh.teacher_until_round": ("teacher_until_round",), "fresh.mistake_window": ("mistake_window",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
+    "fresh.score": ("score",), "fresh.teacher_until_round": ("teacher_until_round",), "fresh.mistake_window": ("mistake_window",), "fresh.soften": ("soften",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
     "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",), "fresh.mistake_post": ("mistake_post",),
     "fresh.adaptive_share": ("adaptive_share",),
     "fresh.retry_failed": ("retry_failed",),
@@ -129,6 +129,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "下がれば−0.2（下限0.1）にする")
     p.add_argument("--retry-failed", type=int, default=0,
                    help="D11：新しいコースで落ちたら、そのコースをすぐもう一度出す回数の上限（0 は解き直しなし）")
+    p.add_argument("--soften", type=float, default=0.0,
+                   help="D15：落ちた形から作るコースのうち、難所の段差を 20px 小さくした易しい版にする割合")
     p.add_argument("--mistake-window", type=int, default=1,
                    help="D14：落ちた形を集める直近のラウンドの数（1 は今のラウンドだけ。何度も落ちる形ほど多く選ばれる）")
     p.add_argument("--teacher-until-round", type=int, default=-1,
@@ -261,7 +263,7 @@ def main(argv=None) -> int:
                                          candidates_per_course=a.candidates_per_course, min_share=a.min_share,
                                          workers=a.workers, score=a.score, target=a.target,
                                          progress=teacher.get("progress"), mistakes=teacher.get("mistakes"),
-                                         scorer=teacher.get("scorer"))
+                                         scorer=teacher.get("scorer"), soften=a.soften)
         else:
             # D（D1）は以前と同じ用途名・接頭辞（再現性のため）。D3 以降は版ごとに分ける
             purpose = "extra-gen-teacher" if cond == "D" else f"extra-gen-{cond.lower()}teacher"
