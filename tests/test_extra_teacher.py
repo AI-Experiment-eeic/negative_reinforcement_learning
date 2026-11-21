@@ -569,3 +569,21 @@ def test_d21_config_and_near_miss_margin():
     out, _ = generate("teacher", count=2, rng=purpose_rng(0, "t-nm"), score="near_miss", verify=False,
                       candidates_per_course=3, scorer=lambda h, ids=(): {"near_miss": next(vals), "passed": 0})
     assert [c["predicted_difficulty"] for c in out] == [-1.0, -5.0]
+
+
+def test_d22_tilt_moves_probability_toward_failing_shapes():
+    from flappy_extra.generator import tilt_cell_probs
+    from flappy_extra.progress import cell_of
+    from flappy_extra.train_extra import parse_args
+    a = parse_args(["--config", "flappy_extra/configs/d22_main_v1.json", "--condition", "D22", "--seed", "0",
+                    "--base-run", "x"])
+    assert a.score == "tilt" and a.tilt == 0.5 and a.collect == 300 and a.random_share == 0.0
+    base = {(150, 50): 0.5, (150, 250): 0.5}
+    hard = cell_of([150, 250], 1)
+    easy = cell_of([150, 50], 1)
+    fails = {hard: (40, 50), easy: (5, 50)}
+    out, info = tilt_cell_probs(base, fails, 0.5)
+    assert sum(out.values()) == pytest.approx(1.0)
+    assert out[(150, 250)] > 0.5 > out[(150, 50)]
+    same, _ = tilt_cell_probs(base, fails, 0.0)
+    assert same == pytest.approx(base)

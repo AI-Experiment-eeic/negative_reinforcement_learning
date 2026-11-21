@@ -268,6 +268,28 @@ def cell_distribution(rng: np.random.Generator, n: int, length: int = 20, num_ed
     return {k: v / tot for k, v in counts.items()}
 
 
+def tilt_cell_probs(base: Dict[Tuple[int, int], float], fail_counts: Dict, alpha: float) -> Tuple[Dict, Dict]:
+    """条件D22：E の割合 base を、難所の形の落ちやすさで傾ける。
+
+    fail_counts は flappy_extra.progress.edit_cell_counts の結果（区分したセル →（失敗, 出会い））。
+    形ごとの重みは 1 + alpha × (落ちる割合 / 全体の落ちる割合 − 1)（下限 0.1）。割合は (失敗+1)/(出会い+2) でならす。
+    """
+    from flappy_extra.progress import cell_of, smoothed_rate
+    tf = sum(v[0] for v in fail_counts.values())
+    tn = sum(v[1] for v in fail_counts.values())
+    overall = (tf + 1.0) / (tn + 2.0)
+    out = {}
+    for (pre, hard), p in base.items():
+        f, n = fail_counts.get(cell_of([pre, hard], 1), (0, 0))
+        w = max(0.1, 1.0 + alpha * (smoothed_rate(f, n) / overall - 1.0))
+        out[(pre, hard)] = p * w
+    z = sum(out.values())
+    out = {k: v / z for k, v in out.items()}
+    big_down = lambda d: sum(v for (a, b), v in d.items() if b - a >= DEFAULT_STEEP_THRESHOLD)
+    return out, {"overall_fail": round(overall, 4), "big_down_base": round(big_down(base), 4),
+                 "big_down_tilted": round(big_down(out), 4)}
+
+
 def deficit_score(heights, edited_pipe_ids, seen_cells: Dict[Tuple[int, int], int],
                   cell_probs: Dict[Tuple[int, int], float], total: int) -> float:
     """条件D18：E の作り方での割合から見て、まだ足りない回数（期待回数 − 実際の回数）の平均。

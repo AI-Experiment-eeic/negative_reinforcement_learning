@@ -60,7 +60,7 @@ from flappy_exp.train_branch import load_base_run, sha256_file, sha256_tensors
 
 from flappy_extra.encounters import fly
 from flappy_extra.fresh import FreshCourseSampler, FreshQueue, RetryOnFailEnv
-from flappy_extra.generator import cell_distribution, edit_cells, generate, generate_mixed, load_forbidden
+from flappy_extra.generator import cell_distribution, edit_cells, generate, tilt_cell_probs, generate_mixed, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
 from flappy_extra.potential import make_scorer
 from flappy_extra.progress import edit_cell_counts, mistake_patterns, progress_table
@@ -84,6 +84,7 @@ CONFIG_MAP = {
     "fresh.adaptive_share": ("adaptive_share",),
     "fresh.retry_failed": ("retry_failed",),
     "fresh.cell_prob_samples": ("cell_prob_samples",),
+    "fresh.tilt": ("tilt",),
 }
 
 
@@ -118,7 +119,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
     p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
-    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential", "novelty", "deficit", "uncertainty", "near_miss"], default="passed",
+    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential", "novelty", "deficit", "uncertainty", "near_miss", "tilt"], default="passed",
                    help="作問AIの難しさの測り方（D1=passed、D2=edit）")
     p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
     p.add_argument("--teacher-window", type=int, default=1,
@@ -138,6 +139,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                    help="D13：このラウンド番号以降は作問AIを止め、新しいコースをすべて E と同じ作り方にする（-1 は止めない）")
     p.add_argument("--cell-prob-samples", type=int, default=50000,
                    help="D18：E の作り方での難所の形の割合を数えるために作るコースの本数")
+    p.add_argument("--tilt", type=float, default=0.5,
+                   help="D22：難所の形の割合を落ちやすさで傾ける強さ（0 は E と同じ割合、1 は落ちやすさに比例）")
     p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
@@ -276,12 +279,13 @@ def main(argv=None) -> int:
                                    model=teacher["model"], length=a.length, num_edits=a.num_edits,
                                    candidates_per_course=a.candidates_per_course, min_share=a.min_share,
                                    forbidden=forbidden, workers=a.workers, id_prefix=f"{cond}{seed}-{tag}",
-                                   score=a.score, target=a.target, progress=teacher.get("progress"),
+                                   score="deficit" if a.score == "tilt" else a.score, target=a.target,
+                                   progress=teacher.get("progress"),
                                    mistakes=teacher.get("mistakes"),
                                    seen_cells=teacher.get("seen_cells"), cell_probs=teacher.get("cell_probs"))
         forbidden.update(tuple(c["heights"]) for c in courses)
-        if a.score in ("novelty", "deficit"):
-            # D17・D18：出題した（練習に回した）コースの難所の形を数える。次の出題では少ない形を優先する
+        if a.score in ("novelty", "deficit", "tilt"):
+            # D17・D18・D22：出題した（練習に回した）コースの難所の形を数える。次の出題では少ない形を優先する
             for c in courses:
                 for cell in edit_cells(c["heights"], c["edited_pipe_ids"]):
                     teacher["seen_cells"][cell] = teacher["seen_cells"].get(cell, 0) + 1
@@ -390,6 +394,14 @@ def main(argv=None) -> int:
                 teacher.setdefault("mistake_hist", []).append(mistake_patterns(ccourses, flights, with_post=a.mistake_post))
                 teacher["mistake_hist"] = teacher["mistake_hist"][-a.mistake_window:]
                 teacher["mistakes"] = [m for ms in teacher["mistake_hist"] for m in ms]
+                if a.score == "tilt":
+                    # D22：E の作り方での難所の形の割合を、今の鳥の落ちやすさで少しだけ傾ける（偏りは D18 と同じ方法でならす）
+                    teacher.setdefault("seen_cells", {})
+                    if "base_cell_probs" not in teacher:
+                        teacher["base_cell_probs"] = cell_distribution(
+                            purpose_rng(seed, f"extra-cellprob-{cond.lower()}"), a.cell_prob_samples, a.length, a.num_edits)
+                    teacher["cell_probs"], tinfo = tilt_cell_probs(teacher["base_cell_probs"], cells, a.tilt)
+                    record.setdefault("tilt_log", []).append({"round": r, **tinfo})
                 collect_mean = float(np.mean([f.passed for f in flights]))
                 if a.adaptive_share and state["prev_collect"] is not None:
                     tshare = 1.0 - state["random_share"]
