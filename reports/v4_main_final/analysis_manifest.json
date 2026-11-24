@@ -1,0 +1,8 @@
+{
+  "source_csv": "/Users/yoshiokaryoutarou/Downloads/results 2/final/collected_main.csv",
+  "total_rows": 9000,
+  "seed_metric_rows": 90,
+  "condition_summary_rows": 18,
+  "pairwise_rows": 39,
+  "collision_rows": 18
+}
