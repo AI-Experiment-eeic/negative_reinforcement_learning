@@ -38,9 +38,16 @@ DEFAULT_COMPARISON_PAIRS: Tuple[Tuple[str, str], ...] = (
     ("A", "base"),
     ("B", "base"),
     ("C", "base"),
+    ("D", "base"),
+    ("E", "base"),
     ("B", "A"),
     ("C", "A"),
+    ("D", "A"),
+    ("E", "A"),
     ("C", "B"),
+    ("D", "E"),
+    ("D", "C"),
+    ("E", "B"),
 )
 
 
@@ -170,7 +177,7 @@ def compute_condition_summary(
         )
         ep_groups.setdefault(key, []).append(r)
 
-    cond_order = {"base": 0, "A": 1, "B": 2, "C": 3}
+    cond_order = {"base": 0, "A": 1, "B": 2, "C": 3, "D": 4, "E": 5}
     sorted_keys = sorted(
         sm_groups.keys(),
         key=lambda k: (k[0], k[2], k[3], cond_order.get(k[1], 99), k[1]),
@@ -297,7 +304,7 @@ def compute_collision_breakdown(
         )
         groups.setdefault(key, []).append(r)
 
-    cond_order = {"base": 0, "A": 1, "B": 2, "C": 3}
+    cond_order = {"base": 0, "A": 1, "B": 2, "C": 3, "D": 4, "E": 5}
     sorted_keys = sorted(
         groups.keys(),
         key=lambda k: (k[0], k[2], k[3], cond_order.get(k[1], 99), k[1]),
