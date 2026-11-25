@@ -1,0 +1,48 @@
+{
+  "config_id": "d4-main-v1",
+  "description": "条件D4（改良のループ2回目、2026-11-20）。P2-test の失敗の分析（E・D1・D3 の鳥）で、練習後に残る失敗は主に大きな下り段差（下り120〜150px の失敗率 0.24〜0.29）と画面下寄りの隙間で、その下り段差を集中的に練習した D1・D2 でも下り段差の失敗率は下がらなかった。難しすぎる難所（D1・D2 の作問AI分は難所での失敗率 0.5〜0.8）では成功の経験が得られず上達しないと考え、D4 は『ちょうどよい難しさ』を選ぶ：難所ごとの落ちる確率（edit_risk）が 0.3 に近いコースほど優先する（点数 = −平均|落ちる確率 − 0.3|）。候補は出題数の10倍。特徴量 v2、ランダムの混ぜなし、型ごとの確保10%、学び直し10万ごと、調べる飛行150本などは D3 と同じ。追加学習量・並列環境・PPO・学習曲線は Bの branch_main_v1 と同じ。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "branch",
+  "conditions": [
+    "D4"
+  ],
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "base_category": "main",
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "n_envs": 4,
+  "torch_threads": 1,
+  "pool_prob": 0.5,
+  "course": {
+    "length": 20,
+    "num_edits": 3,
+    "pipe_gap": 100,
+    "max_episode_steps": 5000
+  },
+  "fresh": {
+    "round_steps": 100000,
+    "round_courses": 120,
+    "refill_size": 40,
+    "collect": 150,
+    "candidates_per_course": 10,
+    "min_share": 0.1,
+    "score": "target",
+    "feature_version": "v2",
+    "random_share": 0.0,
+    "target": 0.3
+  },
+  "curve_set": "data/courses/M.json",
+  "eval_sets": [
+    "data/courses/P2-test.json",
+    "data/courses/M.json",
+    "data/courses/P1.json"
+  ],
+  "workers": 1
+}

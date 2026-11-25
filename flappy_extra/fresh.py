@@ -17,7 +17,7 @@ from collections import deque
 from typing import Callable, Dict, List, Optional
 
 from flappy_exp.course_env import validate_course
-from flappy_exp.samplers import SOURCE_NORMAL, SOURCE_POOL, CourseSampler, CourseSpec
+from flappy_exp.samplers import SOURCE_NORMAL, SOURCE_POOL, CourseSampler, CourseSpec, SampledCourseEnv
 
 
 class FreshQueue:
@@ -29,6 +29,7 @@ class FreshQueue:
         self.on_demand_refills = 0
         self.on_demand_seconds = 0.0
         self.added = 0
+        self.retries_added = 0
 
     def extend(self, courses: List[Dict]) -> None:
         self._q.extend(courses)
@@ -48,6 +49,11 @@ class FreshQueue:
         c = self._q.popleft()
         self.used.append(c["course_id"])
         return c
+
+    def push_front(self, course: Dict) -> None:
+        """条件D11：落ちたコースを、次に出題するコースとして先頭に戻す（解き直し）。"""
+        self._q.appendleft(course)
+        self.retries_added += 1
 
     def drain(self) -> int:
         """使われなかったコースを捨てる（ラウンドの終わりに、古い作問AIのコースを残さない）。"""
@@ -75,3 +81,28 @@ class FreshCourseSampler(CourseSampler):
         cid = f"normal-s{self.seed}{stream}{self._restart_tag}-{self._normal_count}"
         self._normal_count += 1
         return CourseSpec(cid, heights, SOURCE_NORMAL, None)
+
+
+class RetryOnFailEnv(SampledCourseEnv):
+    """条件D11：新しいコース（プール側）で衝突したら、そのコースを解き直しとしてキューの先頭に戻す。
+
+    1本のコースの解き直しは max_retries 回まで（解き直しでも落ちたら、さらにもう1回…とはしない）。
+    解き直しのコースは、次にプール側を引いた並列環境（どれでもよい）に出る。
+    通常コース・コースの生成・プールか通常かの乱数は E と同じで、違いは解き直しだけ。
+    """
+
+    def __init__(self, sampler: "FreshCourseSampler", max_retries: int = 1, **env_kwargs) -> None:
+        super().__init__(sampler, **env_kwargs)
+        self.max_retries = int(max_retries)
+        self._by_id: Dict[str, Dict] = {}
+
+    def step(self, action):
+        obs, reward, terminated, truncated, info = super().step(action)
+        spec = self._spec
+        if terminated and spec.source == SOURCE_POOL and info.get("end_reason") == "collision":
+            base_id, _, n = spec.course_id.partition("-retry")
+            done = int(n) if n else 0
+            if done < self.max_retries:
+                self.sampler.queue.push_front({"course_id": f"{base_id}-retry{done + 1}",
+                                               "heights": list(spec.heights)})
+        return obs, reward, terminated, truncated, info

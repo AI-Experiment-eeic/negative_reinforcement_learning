@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from flappy_exp.evaluate import EvalSet, ModelEntry, run_evaluation, sb3_ppo_loader
 
-BRANCH_CONDITIONS = ("A", "B", "C", "D", "E")  # D・E は担当Aの提案（班の合意待ち）
+BRANCH_CONDITIONS = ("A", "B", "C", "D", "E", "D2", "D14")  # D14 は最終テストで参考として評価する版（主な比較には使わない）
 FINAL_TEST_SET_NAMES = ("T1", "T2", "T3")
 
 

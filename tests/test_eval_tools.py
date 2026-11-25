@@ -107,6 +107,14 @@ def test_conditions_d_and_e_are_selected_after_abc(tmp_path, tiny_model):
         select_models(find_run_dirs([tmp_path]))
 
 
+def test_reference_condition_d14_is_selected_last(tmp_path, tiny_model):
+    """参考の版 D14 も評価でき、条件A〜E の後に並ぶ。"""
+    for c in ["D14", "E", "D"]:
+        make_run(tmp_path, tiny_model, stage="branch", condition=c, seed=0)
+    models = select_models(find_run_dirs([tmp_path]))
+    assert [m.condition for m in models] == ["D", "E", "D14"]
+
+
 def test_duplicate_runs_must_be_resolved_by_hand(tmp_path, tiny_model):
     make_run(tmp_path, tiny_model, seed=0, run_id="r1")
     make_run(tmp_path, tiny_model, seed=0, run_id="r2")

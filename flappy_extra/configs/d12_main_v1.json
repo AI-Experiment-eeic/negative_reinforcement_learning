@@ -1,0 +1,48 @@
+{
+  "config_id": "d12-main-v1",
+  "description": "条件D12（改良のループ10回目、2026-11-21）。D11（落ちたコースの解き直し）で新しいコースの種類が半分になると大きく負けたので、コースの種類は E と同じだけ保ち（1本1回）、選び方だけを変える。作問AIの予測や調べる飛行は使わず、候補（E と同じ作り方、出題数の3倍）を今の鳥で1回ずつ飛ばし、学びしろ（PPO と同じ γ・λ の GAE の正の部分の平均＝鳥の価値の予測が外れる大きさ。Prioritized Level Replay の点数）が大きい順に選ぶ。出題の半分は E と同じ作り方のランダム。追加学習量・並列環境・PPO・学習曲線は Bの branch_main_v1 と同じ。",
+  "experiment_version": "v4",
+  "category": "main",
+  "stage": "branch",
+  "conditions": [
+    "D12"
+  ],
+  "train_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "base_category": "main",
+  "total_steps": 1000000,
+  "checkpoint_every": 250000,
+  "n_envs": 4,
+  "torch_threads": 1,
+  "pool_prob": 0.5,
+  "course": {
+    "length": 20,
+    "num_edits": 3,
+    "pipe_gap": 100,
+    "max_episode_steps": 5000
+  },
+  "fresh": {
+    "round_steps": 100000,
+    "round_courses": 120,
+    "refill_size": 40,
+    "collect": 0,
+    "candidates_per_course": 3,
+    "min_share": 0.1,
+    "score": "potential",
+    "feature_version": "v2",
+    "random_share": 0.5,
+    "teacher_window": 1
+  },
+  "curve_set": "data/courses/M.json",
+  "eval_sets": [
+    "data/courses/P2-test.json",
+    "data/courses/M.json",
+    "data/courses/P1.json"
+  ],
+  "workers": 1
+}

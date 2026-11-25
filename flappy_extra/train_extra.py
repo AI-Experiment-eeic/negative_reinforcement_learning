@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import csv
 import json
 import socket
@@ -58,12 +59,15 @@ from flappy_exp.train_base import EpisodeLogger, git_info, max_rss_mib, package_
 from flappy_exp.train_branch import load_base_run, sha256_file, sha256_tensors
 
 from flappy_extra.encounters import fly
-from flappy_extra.fresh import FreshCourseSampler, FreshQueue
-from flappy_extra.generator import generate, load_forbidden
+from flappy_extra.fresh import FreshCourseSampler, FreshQueue, RetryOnFailEnv
+from flappy_extra.generator import cell_distribution, edit_cells, generate, tilt_cell_probs, generate_mixed, load_forbidden
 from flappy_extra.model import FailureModel, encounters_to_xy
+from flappy_extra.potential import make_scorer
+from flappy_extra.progress import edit_cell_counts, mistake_patterns, progress_table
 
 REPO = Path(__file__).resolve().parents[1]
-CONDITIONS = ("D", "E")  # E = 毎回新しいランダムな編集コース（旧称 B'）
+CONDITIONS = ("D", "E", "D2")  # E = 毎回新しいランダムな編集コース（旧称 B'）、D2 = 作問AIの改良版
+CONDITION_PATTERN = r"^(E[0-9]*|D[0-9]*)$"  # D3, D4, ... と、E の再現 E2, ... も受け付ける（改良のループ用）
 CATEGORIES = ("trial", "pilot", "main")
 # 設定ファイルのキー -> 引数名
 CONFIG_MAP = {
@@ -75,6 +79,12 @@ CONFIG_MAP = {
     "fresh.round_steps": ("round_steps",), "fresh.round_courses": ("round_courses",),
     "fresh.refill_size": ("refill_size",), "fresh.collect": ("collect",),
     "fresh.candidates_per_course": ("candidates_per_course",), "fresh.min_share": ("min_share",),
+    "fresh.score": ("score",), "fresh.teacher_until_round": ("teacher_until_round",), "fresh.mistake_window": ("mistake_window",), "fresh.soften": ("soften",), "fresh.feature_version": ("feature_version",), "fresh.random_share": ("random_share",),
+    "fresh.target": ("target",), "fresh.teacher_window": ("teacher_window",), "fresh.mistake_post": ("mistake_post",),
+    "fresh.adaptive_share": ("adaptive_share",),
+    "fresh.retry_failed": ("retry_failed",),
+    "fresh.cell_prob_samples": ("cell_prob_samples",),
+    "fresh.tilt": ("tilt",),
 }
 
 
@@ -97,7 +107,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--config", help="設定ファイル（本番は flappy_extra/configs/de_main_v1.json）")
     p.add_argument("--category", choices=CATEGORIES, default="trial")
     p.add_argument("--checkpoint-every", type=int, default=0, help="途中モデルを保存する間隔（0 は保存しない）")
-    p.add_argument("--condition", choices=CONDITIONS, required=True)
+    p.add_argument("--condition", required=True, help="D・E・D2・D3 …（作問AIの版は D<番号>）")
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--base-run", required=True)
     p.add_argument("--base-category", default="pilot", help="分岐元の区分（試作では予備実験のモデル）")
@@ -108,6 +118,30 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--collect", type=int, default=150, help="D：作問AIの学び直しに飛ばすコースの本数（ラウンドごと）")
     p.add_argument("--candidates-per-course", type=int, default=30)
     p.add_argument("--min-share", type=float, default=0.1)
+    p.add_argument("--target", type=float, default=0.3, help="D4：難所ごとの落ちる確率の目標（ちょうどよい難しさ）")
+    p.add_argument("--score", choices=["passed", "edit", "target", "progress", "mistake", "random", "potential", "novelty", "deficit", "uncertainty", "near_miss", "tilt"], default="passed",
+                   help="作問AIの難しさの測り方（D1=passed、D2=edit）")
+    p.add_argument("--feature-version", choices=["v1", "v2"], default="v1", help="特徴量の版（D2 は v2：位置つき）")
+    p.add_argument("--teacher-window", type=int, default=1,
+                   help="D6：作問AIの学びに使う、直近のラウンドの数（1 は今のラウンドの飛行だけ。D1〜D5 は 1）")
+    p.add_argument("--mistake-post", action="store_true",
+                   help="D9：落ちた形に直後の土管の高さも含める（D7・D8 は直前と難所の2本）")
+    p.add_argument("--adaptive-share", action="store_true",
+                   help="D10：調べる飛行（ランダムな新コース）の成績が前のラウンドより上がれば作問AIの割合を+0.1（上限0.7）、"
+                        "下がれば−0.2（下限0.1）にする")
+    p.add_argument("--retry-failed", type=int, default=0,
+                   help="D11：新しいコースで落ちたら、そのコースをすぐもう一度出す回数の上限（0 は解き直しなし）")
+    p.add_argument("--soften", type=float, default=0.0,
+                   help="D15：落ちた形から作るコースのうち、難所の段差を 20px 小さくした易しい版にする割合")
+    p.add_argument("--mistake-window", type=int, default=1,
+                   help="D14：落ちた形を集める直近のラウンドの数（1 は今のラウンドだけ。何度も落ちる形ほど多く選ばれる）")
+    p.add_argument("--teacher-until-round", type=int, default=-1,
+                   help="D13：このラウンド番号以降は作問AIを止め、新しいコースをすべて E と同じ作り方にする（-1 は止めない）")
+    p.add_argument("--cell-prob-samples", type=int, default=50000,
+                   help="D18：E の作り方での難所の形の割合を数えるために作るコースの本数")
+    p.add_argument("--tilt", type=float, default=0.5,
+                   help="D22：難所の形の割合を落ちやすさで傾ける強さ（0 は E と同じ割合、1 は落ちやすさに比例）")
+    p.add_argument("--random-share", type=float, default=0.0, help="D2：新しいコースのうちランダムにする割合")
     p.add_argument("--pool-prob", type=float, default=0.5)
     p.add_argument("--length", type=int, default=20)
     p.add_argument("--num-edits", type=int, default=3)
@@ -157,6 +191,8 @@ def eval_mean(policy, courses) -> Dict[str, float]:
 def main(argv=None) -> int:
     a = parse_args(argv)
     seed, cond = a.seed, a.condition
+    if not re.match(CONDITION_PATTERN, cond):
+        raise ValueError(f"条件は D・E・D2・D3 … のどれかです: {cond!r}")
     if a.category == "main":
         if not a.cfg:
             raise ValueError("本番（main）は設定ファイル（--config）で実行してください")
@@ -203,20 +239,56 @@ def main(argv=None) -> int:
     teacher: Dict[str, Any] = {"model": None}
     cost: List[Dict[str, Any]] = []
     fresh_log = (run_dir / "fresh_courses.jsonl").open("w")
-    state = {"round": 0, "od": 0}
+    state = {"round": 0, "od": 0, "random_share": a.random_share, "prev_collect": None}
+    share_log: List[Dict[str, Any]] = []
 
     def make_batch(n: int, tag: str) -> List[Dict]:
         t0 = time.perf_counter()
-        if cond == "E":
-            courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-random/{tag}"),
+        if cond.startswith("E"):
+            # E は以前と同じ用途名（再現性のため）。E2 以降（E の再現）は新しいコースの乱数だけを変える
+            purpose = "extra-gen-random" if cond == "E" else f"extra-gen-{cond.lower()}random"
+            courses, st = generate("random", count=n, rng=purpose_rng(seed, f"{purpose}/{tag}"),
                                    length=a.length, num_edits=a.num_edits, forbidden=forbidden,
-                                   workers=a.workers, id_prefix=f"E{seed}-{tag}")
+                                   workers=a.workers, id_prefix=f"{cond}{seed}-{tag}")
+        elif a.score == "random":
+            # D11：作問AIは新しいコースを選ばない（E と同じ作り方、用途名だけ別）。違いは落ちたコースの解き直し
+            courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-{cond.lower()}random/{tag}"),
+                                   length=a.length, num_edits=a.num_edits, forbidden=forbidden,
+                                   workers=a.workers, id_prefix=f"{cond}{seed}-{tag}")
+        elif a.score == "progress" and teacher.get("progress") is None:
+            # D5 の最初のラウンド（前のラウンドがなく、進み具合が分からない）は、E と同じ作り方で出す
+            courses, st = generate("random", count=n, rng=purpose_rng(seed, f"extra-gen-{cond.lower()}first/{tag}"),
+                                   length=a.length, num_edits=a.num_edits, forbidden=forbidden,
+                                   workers=a.workers, id_prefix=f"{cond}{seed}-{tag}R")
+        elif cond != "D" and state["random_share"] > 0:
+            courses, st = generate_mixed(count=n, random_share=state["random_share"],
+                                         rng_teacher=purpose_rng(seed, f"extra-gen-{cond.lower()}teacher/{tag}"),
+                                         rng_random=purpose_rng(seed, f"extra-gen-{cond.lower()}random/{tag}"),
+                                         model=teacher["model"], forbidden=forbidden, id_prefix=f"{cond}{seed}-{tag}",
+                                         length=a.length, num_edits=a.num_edits,
+                                         candidates_per_course=a.candidates_per_course, min_share=a.min_share,
+                                         workers=a.workers, score=a.score, target=a.target,
+                                         progress=teacher.get("progress"), mistakes=teacher.get("mistakes"),
+                                         scorer=teacher.get("scorer"), soften=a.soften,
+                                         seen_cells=teacher.get("seen_cells"),
+                                         cell_probs=teacher.get("cell_probs"))
         else:
-            courses, st = generate("teacher", count=n, rng=purpose_rng(seed, f"extra-gen-teacher/{tag}"),
+            # D（D1）は以前と同じ用途名・接頭辞（再現性のため）。D3 以降は版ごとに分ける
+            purpose = "extra-gen-teacher" if cond == "D" else f"extra-gen-{cond.lower()}teacher"
+            courses, st = generate("teacher", count=n, rng=purpose_rng(seed, f"{purpose}/{tag}"),
                                    model=teacher["model"], length=a.length, num_edits=a.num_edits,
                                    candidates_per_course=a.candidates_per_course, min_share=a.min_share,
-                                   forbidden=forbidden, workers=a.workers, id_prefix=f"D{seed}-{tag}")
+                                   forbidden=forbidden, workers=a.workers, id_prefix=f"{cond}{seed}-{tag}",
+                                   score="deficit" if a.score == "tilt" else a.score, target=a.target,
+                                   progress=teacher.get("progress"),
+                                   mistakes=teacher.get("mistakes"),
+                                   seen_cells=teacher.get("seen_cells"), cell_probs=teacher.get("cell_probs"))
         forbidden.update(tuple(c["heights"]) for c in courses)
+        if a.score in ("novelty", "deficit", "tilt"):
+            # D17・D18・D22：出題した（練習に回した）コースの難所の形を数える。次の出題では少ない形を優先する
+            for c in courses:
+                for cell in edit_cells(c["heights"], c["edited_pipe_ids"]):
+                    teacher["seen_cells"][cell] = teacher["seen_cells"].get(cell, 0) + 1
         for c in courses:
             fresh_log.write(json.dumps({k: v for k, v in c.items() if k != "verified_actions"},
                                        ensure_ascii=False) + "\n")
@@ -239,6 +311,8 @@ def main(argv=None) -> int:
             def _init():
                 s = FreshCourseSampler(queue=queue, seed=seed, length=a.length, pool_prob=a.pool_prob,
                                        pool_name=f"fresh-{cond}", stream=f"env{i}")
+                if a.retry_failed:
+                    return RetryOnFailEnv(s, max_retries=a.retry_failed, pipe_gap=100, max_episode_steps=5000)
                 return SampledCourseEnv(s, pipe_gap=100, max_episode_steps=5000)
             return _init
 
@@ -276,7 +350,26 @@ def main(argv=None) -> int:
         n_rounds = -(-a.total_steps // a.round_steps)
         for r in range(n_rounds):
             state["round"], state["od"] = r, 0
-            if cond == "D":
+            teacher_off = 0 <= a.teacher_until_round <= r
+            if teacher_off:
+                # D13：最後の区間は E と同じ出題（作問AI分 0）。調べる飛行もしない
+                state["random_share"] = 1.0
+                share_log.append({"round": r, "teacher_share": 0.0, "teacher_off": True})
+                record["teacher_share"] = share_log
+            if a.score == "novelty":
+                teacher.setdefault("seen_cells", {})  # D17：調べる飛行はしない
+            elif a.score == "deficit":
+                # D18：調べる飛行はしない。E の作り方での難所の形の割合を最初に1回だけ数える
+                teacher.setdefault("seen_cells", {})
+                if "cell_probs" not in teacher:
+                    teacher["cell_probs"] = cell_distribution(purpose_rng(seed, f"extra-cellprob-{cond.lower()}"),
+                                                              a.cell_prob_samples, a.length, a.num_edits)
+                    record["cell_prob_kinds"] = len(teacher["cell_probs"])
+            elif a.score in ("potential", "uncertainty", "near_miss"):
+                # D12：調べる飛行はしない。候補はその場で今の鳥（学習中のモデル、重みは変えない）で飛ばして点数をつける
+                teacher["scorer"] = make_scorer(model)
+                teacher.setdefault("model", None)
+            elif not cond.startswith("E") and a.score != "random" and not teacher_off:
                 t0 = time.perf_counter()
                 ccourses, _ = generate("random", count=a.collect, rng=purpose_rng(seed, f"extra-collect/r{r}"),
                                        length=a.length, num_edits=a.num_edits, forbidden=forbidden, verify=False,
@@ -284,16 +377,52 @@ def main(argv=None) -> int:
                 pol = sb3_policy(model)
                 flights = [fly(c["heights"], pol, course_id=c["course_id"]) for c in ccourses]
                 X, y, dropped = encounters_to_xy([e for f in flights for e in f.encounters],
-                                                 {c["course_id"]: c["heights"] for c in ccourses})
-                fm = FailureModel().fit(X, y)
+                                                 {c["course_id"]: c["heights"] for c in ccourses},
+                                                 a.feature_version)
+                # 直近 teacher_window ラウンドの飛行を合わせて学ぶ（出題の傾向がラウンドごとに急に変わらないように）
+                teacher.setdefault("data", []).append((X, y))
+                teacher["data"] = teacher["data"][-a.teacher_window:]
+                X = np.concatenate([d[0] for d in teacher["data"]])
+                y = np.concatenate([d[1] for d in teacher["data"]])
+                fm = FailureModel(feature_version=a.feature_version).fit(X, y)
                 teacher["model"] = fm
                 fm.save(run_dir / "teacher" / f"round{r}.json")
+                cells = edit_cell_counts(ccourses, flights)
+                teacher["progress"] = progress_table(teacher.get("cells"), cells)
+                teacher["cells"] = cells
+                # D14：直近 mistake_window ラウンドの落ちた形を合わせる（続けて落ちる形ほど多く入り、選ばれやすい）
+                teacher.setdefault("mistake_hist", []).append(mistake_patterns(ccourses, flights, with_post=a.mistake_post))
+                teacher["mistake_hist"] = teacher["mistake_hist"][-a.mistake_window:]
+                teacher["mistakes"] = [m for ms in teacher["mistake_hist"] for m in ms]
+                if a.score == "tilt":
+                    # D22：E の作り方での難所の形の割合を、今の鳥の落ちやすさで少しだけ傾ける（偏りは D18 と同じ方法でならす）
+                    teacher.setdefault("seen_cells", {})
+                    if "base_cell_probs" not in teacher:
+                        teacher["base_cell_probs"] = cell_distribution(
+                            purpose_rng(seed, f"extra-cellprob-{cond.lower()}"), a.cell_prob_samples, a.length, a.num_edits)
+                    teacher["cell_probs"], tinfo = tilt_cell_probs(teacher["base_cell_probs"], cells, a.tilt)
+                    record.setdefault("tilt_log", []).append({"round": r, **tinfo})
+                collect_mean = float(np.mean([f.passed for f in flights]))
+                if a.adaptive_share and state["prev_collect"] is not None:
+                    tshare = 1.0 - state["random_share"]
+                    tshare = min(0.7, tshare + 0.1) if collect_mean >= state["prev_collect"] else max(0.1, tshare - 0.2)
+                    state["random_share"] = round(1.0 - tshare, 4)
+                state["prev_collect"] = collect_mean
+                share_log.append({"round": r, "collect_mean_passed": round(collect_mean, 3),
+                                  "teacher_share": round(1.0 - state["random_share"], 4)})
+                record["teacher_share"] = share_log  # D7：この時点の鳥が実際に落ちた難所の形
+                (run_dir / "teacher" / f"round{r}_progress.json").write_text(json.dumps(
+                    {"cells": {f"{k[0]},{k[1]}": v for k, v in cells.items()},
+                     "progress": None if teacher["progress"] is None else
+                     {f"{k[0]},{k[1]}": round(v, 4) for k, v in teacher["progress"].items()}}))
                 cost.append({"kind": "teacher_fit", "round": r, "seconds": round(time.perf_counter() - t0, 2),
                              "flight_steps": int(sum(f.steps for f in flights)),
                              "collect_mean_passed": float(np.mean([f.passed for f in flights])),
                              "failure_types": {t: sum(f.failure_type == t for f in flights)
                                                for t in fm.classes[1:]},
-                             "class_counts": fm.fit_info["class_counts"], "dropped_other": dropped})
+                             "class_counts": fm.fit_info["class_counts"], "dropped_other": dropped,
+                             "teacher_window_rounds": len(teacher["data"]), "fit_rows": int(len(y)),
+                             "mistake_patterns": len(teacher["mistakes"])})
             discarded = queue.drain()
             if r:
                 cost.append({"kind": "discard", "round": r, "unused_courses": discarded})
@@ -339,7 +468,7 @@ def main(argv=None) -> int:
             "episodes": len(eps),
             "course_counts": counts,
             "fresh": {"added": queue.added, "used": len(queue.used), "unique_used": len(set(queue.used)),
-                      "on_demand_refills": queue.on_demand_refills},
+                      "on_demand_refills": queue.on_demand_refills, "retries_added": queue.retries_added},
             "eval": eval_summary,
             "model_sha256": sha256_file(model_path),
         }
