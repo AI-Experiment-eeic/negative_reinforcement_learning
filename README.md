@@ -5,11 +5,23 @@ Flappy Bird で、**鳥（強化学習のAI）が苦手なコースを選んで�
 - 主な比較：同じ練習量のもとで、最終テスト T2（編集コース）の「条件C（苦手なコースを選ぶ）− 条件B（ランダムに選ぶ）」を、学習seedごとに比べる。
 - 既存の敵対的環境設計やコース再利用（PAIRED、Prioritized Level Replay、ACCEL など）の考え方を使った小規模な実証で、新しいアルゴリズムの提案ではありません。
 
+## まず見るところ
+
+| 見たいもの | 場所 |
+|---|---|
+| 結果（条件ごとの平均、seedごとの比較、衝突の内訳） | `reports/v4_main_final/summary.md` |
+| 主なコード | `flappy_exp/course_env.py`（コースを指定できる環境）、`flappy_exp/pools.py`（苦手プールの選抜）、`flappy_exp/train_base.py`（事前学習）、`flappy_exp/train_branch.py`（条件A・B・Cの学習）、`flappy_extra/train_extra.py`（条件D・Eの学習） |
+| 学習の設定値 | `configs/base_main_v1.json`（事前学習）、`configs/branch_main_v1.json`（分岐学習） |
+| 決めたことと経緯 | `docs/`（各担当の作業記録と受け渡し資料） |
+| すぐできる動作確認 | 下の「環境」の手順で試験（`pytest`）を回す（数分） |
+
+学習済みのモデルと学習ログ（`runs/`）は、サイズが大きいためリポジトリに含めていません。結果をすべてやり直す場合は、下の「再現の手順」で学習から行います（4コアのCPUで数時間）。
+
 ## 結果の要点
 
 最終テスト（T1・T2・T3、各100コース・長さ50）の集計は `reports/v4_main_final/summary.md` にあります。
 
-| T2（編集コース）の比較 | 平均の差（seed 0〜4） | 勝ち／負け |
+| T2（編集コース）の比較 | 平均の差（50本中の通過本数、seed 0〜4 の平均） | 勝ち／負け |
 |---|---|---|
 | 条件C − 条件B（主な比較） | +2.18 本（SD 12.35） | 3勝2敗 |
 | 条件C − 条件A | +11.41 本 | 5勝0敗 |
@@ -60,13 +72,15 @@ Flappy Bird で、**鳥（強化学習のAI）が苦手なコースを選んで�
 | `reports/v4_main_final/` | 最終評価の集計結果 | C |
 | `tests/` | 試験 | 各担当 |
 | `docs/` | 各担当の作業記録と受け渡し資料 | 各担当 |
+| `AGENTS.md`、`CLAUDE.md`、`docs/agent_notes/` | 班員がAI（コーディング支援）に作業を相談するときの共通の説明書きと、担当ごとの注意。実験の決まりごとの要約も兼ねる | 各担当 |
 
-学習済みモデルや学習ログ（`runs/`）は、サイズが大きいためリポジトリに含めていません。
+`scripts/a_demo_video.py`・`a_intro_video.py` は発表用の説明動画を作るもので、評価には使っていません。
 
 ## 環境
 
-- Python 3.12（実行は Azure VM、Ubuntu 24.04、4コア）
-- 依存パッケージは `requirements.txt` の版に固定（flappy-bird-gymnasium 0.4.0、gymnasium 1.4.0、stable-baselines3 2.9.2、torch 2.9.1 など）
+- Python 3.12。依存パッケージは `requirements.txt` の版に固定（flappy-bird-gymnasium 0.4.0、gymnasium 1.4.0、stable-baselines3 2.9.2、torch 2.9.1 など。Linux では CUDA 12.6 版、macOS では PyPI 版の torch が入る）
+- 試験は macOS と Ubuntu の両方で通ることを確認した。学習と評価は Azure VM（Ubuntu 24.04、4コア）の **CPU** で行った（GPU は使っていない）
+- 同じ結果を出すには、PyTorch のスレッド数を設定ファイルどおり1にそろえる（スレッド数が違うと、同じseedでも結果が変わる）
 
 ```bash
 python3.12 -m venv .venv
@@ -76,34 +90,49 @@ python3.12 -m venv .venv
 
 ## 再現の手順
 
-リポジトリの直下で実行します。`<実行ID>` は、各実行が `runs/` の下に作るフォルダ名です。
+リポジトリの直下で実行します。区分 `main`（本番）の設定ファイルは、コミットしていない変更があると実行を拒否します。
 
-1. **コース集を作る**（担当C。結果は `data/` に同梱済み）
+`<実行ID>` は、各実行が `runs/` の下に作るフォルダ名です。たとえば事前学習の実行IDは `ls runs/v4/main/base_seed0/` で分かります。
+
+1. **コース集を作る**（担当C。結果は `data/` に同梱済みなので、作り直さなくてもよい。P・Mの生成は約12分）
    ```bash
-   .venv/bin/python scripts/generate_course_sets.py                                  # P1・P2-train・P2-test・M
-   .venv/bin/python scripts/build_main_datasets.py --stage eval_sets                 # T1・T2・T3
-   .venv/bin/python scripts/build_main_datasets.py --stage candidates                # 候補（seed 0〜4 × 2,000本）
+   .venv/bin/python scripts/generate_course_sets.py                                  # P1・P2-train・P2-test・M → data/courses/
+   .venv/bin/python scripts/build_main_datasets.py --stage eval_sets                 # T1・T2・T3 → data/main/
+   .venv/bin/python scripts/build_main_datasets.py --stage candidates                # 候補（seed 0〜4 × 2,000本）→ data/main/
    ```
-2. **事前学習**（担当B。seed 0〜4 のそれぞれ）
+2. **事前学習**（担当B。seed 0〜4 の5回。5本同時に動かして約20分）
    ```bash
    .venv/bin/python -m flappy_exp.train_base --config configs/base_main_v1.json --seed 0
    ```
-3. **プールを選ぶ**（担当C。事前学習の共通モデルで候補を評価する。結果は `data/main/pools/` に同梱済み）
+   出力：`runs/v4/main/base_seed<seed>/<実行ID>/`（`model.zip`、`run.json` など）
+3. **プールを選ぶ**（担当C。2の共通モデルで候補を評価する。結果は `data/main/pools/` に同梱済み）
    ```bash
    .venv/bin/python scripts/build_main_datasets.py --stage select_pools --models-dir runs/v4/main
    ```
-4. **分岐学習**（条件A・B・C は担当B、条件D・E は担当A。seed と条件ごと）
-   ```bash
-   .venv/bin/python -m flappy_exp.train_branch --config configs/branch_main_v1.json --seed 0 --condition C --base-run runs/v4/main/base_seed0/<実行ID>
-   .venv/bin/python -m flappy_extra.train_extra --config flappy_extra/configs/de_main_v1.json --seed 0 --condition D --base-run runs/v4/main/base_seed0/<実行ID>
-   ```
-5. **最終評価**（担当A。T1〜T3 を1回だけ。base と条件A〜E に加え、参考として作問AIの改良版 D14 も評価する。D14 は集計には含めない）
+   プールは共通モデルの成績で選ぶので、2をやり直さずに同梱のプールを使う場合は、この手順は不要。
+4. **分岐学習**（どれも、同じseedの共通モデル `runs/v4/main/base_seed<seed>/<実行ID>` から始める）
+   - 条件A・B・C（担当B）：seed 0〜4 × 条件A・B・C の15回。同じseedの3条件を同時に動かして、seedごとに約10分
+     ```bash
+     .venv/bin/python -m flappy_exp.train_branch --config configs/branch_main_v1.json --seed 0 --condition C --base-run runs/v4/main/base_seed0/<実行ID>
+     ```
+     出力：`runs/v4/main/<条件>_seed<seed>/<実行ID>/`
+   - 条件D・E（担当A）：seed 0〜4 × 条件D・E の10回。出題するコースを作る時間が、1回あたり約22〜30分加わる
+     ```bash
+     .venv/bin/python -m flappy_extra.train_extra --config flappy_extra/configs/de_main_v1.json --seed 0 --condition D --base-run runs/v4/main/base_seed0/<実行ID>
+     ```
+   - 参考の版 D14（担当A）：seed 0〜4 の5回。5の最終評価のスクリプトは、D14 の学習結果もそろっていないと止まる
+     ```bash
+     .venv/bin/python -m flappy_extra.train_extra --config flappy_extra/configs/d14_main_v1.json --seed 0 --condition D14 --base-run runs/v4/main/base_seed0/<実行ID>
+     ```
+     条件D・E・D14 の出力：`runs/extra/v4/main/<条件>_seed<seed>/<実行ID>/`
+5. **最終評価**（担当A。T1〜T3 を1回だけ。base と条件A〜E に加え、参考の D14 も評価する。D14 は集計には含めない）
    ```bash
    bash scripts/a_final_eval.sh
    ```
+   出力：`results/final/collected_main.csv`（本番の6条件 × 5 seed × T1〜T3 × 100コース = 9,000行）と `results/final/collected_ref.csv`（D14）
 6. **集計**（担当C）
    ```bash
-   .venv/bin/python scripts/c_analyze.py --input-csv <最終評価の収集CSV> --out-dir reports/v4_main_final
+   .venv/bin/python scripts/c_analyze.py --input-csv results/final/collected_main.csv --out-dir reports/v4_main_final
    ```
 
 ## 注意
